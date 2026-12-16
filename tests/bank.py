@@ -5,7 +5,7 @@ from pathlib import Path
 from collections import Counter
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from actions import FIRE_EVENTS,PICKUP_EVENTS,FEEDBACK,action_sources
+from actions import SCENES,scene_sources,FIRE_EVENTS,PICKUP_EVENTS,FEEDBACK,action_sources
 from audio import extract, voice_code, EVENTS
 
 (ROOT/'work').mkdir(exist_ok=True)
@@ -46,3 +46,10 @@ for gender in (0,1):
                             actual.update(int(p.stem.rsplit('_',1)[1]) for p in Path(d).glob(cue+'_*.wem')
                                           if media is None or p.stem.endswith('_'+str(media)))
                     assert actual==wanted,(group,actual)
+            selected=list(scene_sources(code))
+            assert len(selected)==len(SCENES)
+            for key,event,media in selected:
+                if media is None:
+                    assert counts[event]==1,(code,key,event)
+                else:
+                    assert (Path(d)/f'{event}_{media}.wem').exists(),(code,key,media)

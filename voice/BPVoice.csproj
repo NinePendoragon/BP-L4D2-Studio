@@ -6,6 +6,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="scenes.json" LogicalName="scenes.json" />
     <EmbeddedResource Include="feedback.json" LogicalName="feedback.json" />
     <EmbeddedResource Include="fire-skills.json" LogicalName="fire-skills.json" />
     <EmbeddedResource Include="pickup-lines.json" LogicalName="pickup-lines.json" />

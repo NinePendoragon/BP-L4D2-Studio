@@ -21,7 +21,7 @@ try {
             if ($item.ActualWidth -lt 10 -or $item.ActualHeight -lt 4) {throw $item.Name}
         }
         $Voice.SelectedIndex=0
-        foreach ($item in $Quality,$Shading,$Voice,$Survivor,$VoiceGain) {
+        foreach ($item in $Quality,$Shading,$Voice,$Survivor,$VoiceGain,$CharacterNumber) {
             $item.IsDropDownOpen=$true
             $window.UpdateLayout()
             $popup=$item.Template.FindName('PART_Popup',$item)
@@ -40,6 +40,16 @@ try {
         if ($Actions.IsEnabled -or $VoiceGain.IsEnabled) {throw 'Voice options should be disabled'}
         $Voice.SelectedIndex=0
         if (!$Actions.IsEnabled -or !$VoiceGain.IsEnabled) {throw 'Voice options should be enabled'}
+        $CharacterNumber.SelectedIndex=9
+        $CharacterName.Text='BP 09'
+        if ($Icons.IsChecked -or $Arms.IsChecked -or $FriendlyFire.IsEnabled -or $Actions.IsEnabled -or !$Actions.IsChecked) {throw 'Independent mode shares stock assets'}
+        Toggle-Controls $false
+        Toggle-Controls $true
+        $CharacterNumber.SelectedIndex=32
+        if ($Icons.IsEnabled -or $Arms.IsEnabled -or !$CharacterName.IsEnabled) {throw 'Mode changed during build'}
+        $CharacterNumber.SelectedIndex=0
+        $CharacterName.Clear()
+        if (!$Icons.IsChecked -or !$Icons.IsEnabled -or $Arms.IsChecked -ne $true) {throw 'Replacement options lost'}
     }
     $window.Width=$window.MinWidth
     $window.Height=$window.MinHeight

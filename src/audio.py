@@ -203,6 +203,7 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
     wanted=set(EVENTS.values())
     if full:
         wanted.update(actions.ACTION_EVENTS,actions.PICKUP_EVENTS,actions.FEEDBACK_EVENTS,actions.PILL_EVENTS)
+        wanted.update(cue for _,cue,_ in actions.scene_sources(code))
     for src in sorted(folder.glob("*.wem")):
         event=src.stem.rsplit('_',1)[0]
         if event not in wanted:
@@ -223,7 +224,8 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
     def keep(src,reason):
         skipped.append(src.name)
         reasons[reason].append(src.name)
-    for src,rel,event in originals(game,slot,friendly_fire):
+    independent=slot in actions.CHARACTERS
+    for src,rel,event in (() if independent else originals(game,slot,friendly_fire)):
         group='friendlyfire' if 'friendlyfire' in rel.name else re.sub(r'\d+$','',rel.stem)
         tally=coverage.setdefault(group,dict(total=0,replaced=0))
         tally['total']+=1
@@ -263,12 +265,12 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
         peaks.append(check_pcm(dest,(rate,channels,width,n)))
         usage[wav]+=1
         converted[event]+=1
-    if not converted:
+    if not converted and not independent:
         raise ValueError("没有可用的原版语音，检查游戏及 DLC 安装路径")
     extra={}
     if full:
         groups=actions.action_banks(addon,slot,entries,gain_db,amplify,check_pcm,fmt,code)
-        total,muted=actions.silence_rest(game,slot,addon)
+        total,muted=(0,0) if independent else actions.silence_rest(game,slot,addon)
         if total!=muted+sum(converted.values()):
             raise ValueError('原声覆盖计数不一致')
         extra=dict(actions=groups,original_slots=total,muted=muted,unmatched_reactions=skipped)
@@ -288,6 +290,10 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
         if missing_feedback:
             extra['missing_feedback_events']=missing_feedback
             warnings.append('击杀、通关、呼救、感谢或道歉语音不完整')
+        missing_lines=sorted(set(actions.SCENES).difference(groups.get('lines',{})))
+        if missing_lines:
+            extra['missing_scene_lines']=missing_lines
+            warnings.append(f'缺少 {len(missing_lines)} 组场景语音')
         if not groups.get('idle'):
             warnings.append('未找到安全屋闲置语音')
         skills={Path(group[0]).stem.split('_')[1]:len(group) for group in groups['fire']}
@@ -307,4 +313,4 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
     return dict(**extra,voice=code,gain_db=gain_db,coverage=coverage,shortened_hits=shortened,friendly_fire=friendly_fire,
                 files=sum(converted.values()),events=dict(converted),kept_original=skipped,
                 kept_by_reason={} if full else dict(reasons),recovered_by_trim=recovered,
-                unique_clips=len(usage),pcm_peak_range=[min(peaks),max(peaks)])
+                unique_clips=len(usage),pcm_peak_range=[min(peaks),max(peaks)] if peaks else [])

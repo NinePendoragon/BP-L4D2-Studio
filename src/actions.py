@@ -10,7 +10,18 @@ import struct
 CACHE=Path('sound/sound.cache')
 LOADER=Path('scripts/vscripts/mapspawn_addon.nut')
 DIRECTOR=LOADER.with_name('director_base_addon.nut')
-AUDIO=LOADER.parent/'bpstudio/audio_rc14.nut'
+AUDIO=LOADER.parent/'bpstudio/audio_rc17.nut'
+SCENE_SCRIPT=AUDIO.with_name('scenes_rc17.nut')
+ROSTER_SCRIPT=AUDIO.with_name('roster_rc17.nut')
+CHARACTERS=tuple(f'bpstudio_{i:02}' for i in range(1,33))
+
+
+def display_name(value):
+    name=' '.join(value.split())
+    if name and (len(name)>24 or not re.fullmatch(r'[\w .·\-]+',name) or name.isdecimal()):
+        raise ValueError('角色名限 1–24 字，支持中英文、数字、空格和 _ . · -，不能全为数字')
+    return name
+SCENES=json.loads((Path(__file__).resolve().parents[1]/'voice/scenes.json').read_text(encoding='utf8'))
 ROLES=('teenangst','namvet','biker','manager','producer','mechanic','gambler','coach')
 PICKUP_LINES=json.loads((Path(__file__).resolve().parents[1]/'voice/pickup-lines.json').read_text(encoding='utf8'))
 PICKUP_EVENTS={event for lines in PICKUP_LINES.values() for pair in lines for event in pair}
@@ -66,18 +77,26 @@ def silence_rest(game,slot,addon):
     return len(stock),muted
 
 
-def scripts(slot,groups):
+def scripts(slot,groups,name=''):
     lines=[name+' = '+json.dumps(groups[name],separators=(',',':'))
            for name in ACTIONS if groups.get(name)]
     if groups.get('pickup'):
         fields=[key+' = '+json.dumps(clips,separators=(',',':'))
                 for key,clips in groups['pickup'].items()]
         lines.append('pickup = {'+', '.join(fields)+'}')
+    if groups.get('lines'):
+        fields=[key+' = '+json.dumps(clip,separators=(',',':'))
+                for key,clip in groups['lines'].items()]
+        lines.append('lines = {'+', '.join(fields)+'}')
     config='clips <- {\n'+''.join('    '+line+',\n' for line in lines)+'}\n'
+    if slot in CHARACTERS and name:
+        config='displayName <- "' + display_name(name) + '"\n' + config
     return {LOADER:Path(__file__).with_name(LOADER.name).read_bytes(),
             DIRECTOR:Path(__file__).with_name(DIRECTOR.name).read_bytes(),
+            SCENE_SCRIPT:Path(__file__).with_name(SCENE_SCRIPT.name).read_bytes(),
+            ROSTER_SCRIPT:Path(__file__).with_name(ROSTER_SCRIPT.name).read_bytes(),
             AUDIO:Path(__file__).with_name(AUDIO.name).read_bytes(),
-            LOADER.parent/'bpstudio'/(slot+'.nut'):config.encode('ascii')}
+            LOADER.parent/'bpstudio'/(slot+'.nut'):config.encode('utf8')}
 
 
 def sound_cache(addon,paths):
@@ -142,6 +161,38 @@ def action_sources(code):
                 yield cue,action,ids.get(code)
 
 
+def scene_sources(code):
+    for key,spec in SCENES.items():
+        if isinstance(spec,str):
+            yield key,spec,None
+        elif code in spec:
+            yield key,*spec[code]
+
+
+def scene_bank(addon,slot,entries,gain,amplify,check_pcm,fmt,code):
+    result={}
+    encoded={}
+    for key,event,selected in scene_sources(code):
+        takes=[wav for _,wav,_ in entries.get(event,())
+               if selected is None or wav.stem.endswith('_'+str(selected))]
+        # Do not substitute a random take when a selector is missing or ambiguous.
+        if len(takes)!=1:
+            continue
+        wav=takes[0]
+        if wav not in encoded:
+            name=f'bpstudio/{slot}/scene_{key}.wav'
+            dest=addon/'sound'/name
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            run_tool(['ffmpeg','-nostdin','-v','error','-y','-i',wav,'-ar','44100','-ac','1',
+                      '-c:a','pcm_s16le','-bitexact',dest],check=True,timeout=20)
+            frames=fmt(dest)[3]
+            amplify(dest,gain)
+            check_pcm(dest,(44100,1,2,frames))
+            encoded[wav]=[name,frames]
+        result[key]=encoded[wav]
+    return result
+
+
 def action_banks(addon,slot,entries,gain,amplify,check_pcm,fmt,code):
     banks=defaultdict(lambda:defaultdict(list))
     seen=set()
@@ -175,6 +226,9 @@ def action_banks(addon,slot,entries,gain,amplify,check_pcm,fmt,code):
     pickup=pickup_bank(addon,slot,entries,gain,amplify,check_pcm,fmt)
     if pickup:
         groups['pickup']=pickup
+    dialogue=scene_bank(addon,slot,entries,gain,amplify,check_pcm,fmt,code)
+    if dialogue:
+        groups['lines']=dialogue
     (addon/CACHE).write_bytes(sound_cache(addon,allowed_actions(slot,groups)))
     for path,content in scripts(slot,groups).items():
         (addon/path).parent.mkdir(parents=True,exist_ok=True)
@@ -183,9 +237,16 @@ def action_banks(addon,slot,entries,gain,amplify,check_pcm,fmt,code):
 
 
 def allowed_actions(slot,groups):
-    if slot not in ROLES or set(groups).difference(ACTIONS,{'pickup'}):
+    if slot not in ROLES+CHARACTERS or set(groups).difference(ACTIONS,{'pickup','lines'}):
         raise ValueError('非法角色或动作语音组')
     paths=set()
+    scenes=groups.get('lines',{})
+    for key,(name,frames) in scenes.items():
+        if (key not in SCENES or type(frames)!=int or frames<=0 or
+                not re.fullmatch(r'bpstudio/'+slot+r'/scene_[a-z]+\.wav',name) or
+                scenes.get(Path(name).stem[6:])!=[name,frames]):
+            raise ValueError('非法场景语音')
+        paths.add(Path('sound')/name)
     for key,lines in groups.get('pickup',{}).items():
         valid={f'bpstudio/{slot}/pickup_{key}_{i:02d}.wav'
                for i in range(len(PICKUP_LINES.get(key,())))}

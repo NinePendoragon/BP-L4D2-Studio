@@ -1,8 +1,8 @@
 // Rebind after every ScriptMode_Init. Multiple installed packs share one scope.
-if (!("BPStudioAudioRC14" in getroottable()))
-    IncludeScript("bpstudio/audio_rc14",getroottable())
-local bpStudio = ::BPStudioAudioRC14
+if (!("BPStudioAudioRC17" in getroottable()))
+    IncludeScript("bpstudio/audio_rc17",getroottable())
+local bpStudio = ::BPStudioAudioRC17
 if (!bpStudio.listening()) {
     __CollectGameEventCallbacks(bpStudio)
-    printl("[BPStudio] RC14 director listening=" + bpStudio.listening())
+    printl("[BPStudio] RC17 director listening=" + bpStudio.listening())
 }

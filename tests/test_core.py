@@ -20,6 +20,27 @@ from source import body_frame, humanoid
 
 
 class ExportTests(unittest.TestCase):
+    def test_numbered_names_and_model_only(self):
+        self.assertEqual(actions.display_name('  晴岚   Moon  '),'晴岚 Moon')
+        for invalid in ('9','../x','a"b','a\\b','x'*25,'!bp'):
+            with self.assertRaises(ValueError):
+                actions.display_name(invalid)
+        self.assertEqual(len(set(actions.CHARACTERS)),32)
+        for slot in actions.CHARACTERS:
+            manifest=actions.LOADER.parent/'bpstudio'/(slot+'.nut')
+            raw=actions.scripts(slot,{},'晴岚')[manifest].decode('utf8')
+            self.assertIn('displayName <- "晴岚"',raw)
+            self.assertIn('clips <- {',raw)
+            self.assertNotIn('survivor_',raw)
+
+    def test_numbered_audio_isolation(self):
+        files={'help':[['bpstudio/bpstudio_09/help_all_00.wav']]}
+        self.assertEqual(actions.allowed_actions('bpstudio_09',files),
+                         {Path('sound/bpstudio/bpstudio_09/help_all_00.wav')})
+        for slot in ['bpstudio_10','bpstudio_00','bpstudio_33','teenangst']:
+            with self.assertRaises(ValueError):
+                actions.allowed_actions(slot,files)
+
     def test_custom_sound_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
@@ -151,8 +172,28 @@ class ExportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 actions.allowed_actions('teenangst',{'pickup':bad})
 
+    def test_scene_selection_and_aliases(self):
+        for sex in 'FM':
+            for i in range(1,7):
+                spec={k:(event,media) for k,event,media in actions.scene_sources(f'AV{sex}{i:02}')}
+                self.assertEqual(set(spec),set(actions.SCENES))
+                self.assertNotEqual(spec['assist'],spec['plea'])
+                self.assertNotEqual(spec['wake'],spec['sleepy'])
+        self.assertEqual(dict((k,m) for k,_,m in actions.scene_sources('AVF04'))['praise'],223477190)
+        self.assertEqual(dict((k,m) for k,_,m in actions.scene_sources('AVF01'))['praise'],1048537913)
+        name='bpstudio/coach/scene_gift.wav'
+        groups={'lines':{'gift':[name,18000],'agree':[name,18000]}}
+        self.assertEqual(actions.allowed_actions('coach',groups),{Path('sound')/name})
+        for bad in ({'gift':[name,0]}, {'agree':[name,100]}, {'gift':[name.replace('coach','biker'),100]},
+                    {'gift':[name,100],'agree':[name,99]}):
+            with self.assertRaises(ValueError):
+                actions.allowed_actions('coach',{'lines':bad})
+        entries={'etc_Itemuse02':[(1,Path('unused_1.wav'),1)],
+                 'Gesture_HoldHand':[(1,Path('one.wav'),1),(2,Path('two.wav'),2)]}
+        self.assertEqual(actions.scene_bank(None,'coach',entries,8,None,None,None,'AVF04'),{})
+
     def test_shared_action_hooks_across_all_roles(self):
-        common={actions.LOADER,actions.DIRECTOR,actions.AUDIO}
+        common={actions.LOADER,actions.DIRECTOR,actions.AUDIO,actions.SCENE_SCRIPT,actions.ROSTER_SCRIPT}
         shared=actions.scripts('teenangst',{})
         for slot in actions.ROLES:
             files=actions.scripts(slot,{})

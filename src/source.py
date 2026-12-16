@@ -13,7 +13,7 @@ ROLES = {"Zoey":"teenangst", "Bill":"namvet", "Francis":"biker","Louis":"manager
          "Rochelle":"producer","Ellis":"mechanic","Nick":"gambler","Coach":"coach"}
 
 
-def prepare(kit, role, folder):
+def prepare(kit, role, folder, character=None):
     """Copy only the needed QC include files and physics references into a private stage."""
     slot = ROLES[role]
     prefix = f"/{role}/models/survivors/Compiling Files/"
@@ -52,7 +52,8 @@ def prepare(kit, role, folder):
     for k in pieces:
         if not (folder/k).is_file():
             raise ValueError("缺少模板 "+k)
-    qc = [f'$modelname "survivors/survivor_{slot}.mdl"', f'$cdmaterials "models/bpl4d2/{slot}"',
+    model = character or 'survivor_'+slot
+    qc = [f'$modelname "survivors/{model}.mdl"', f'$cdmaterials "models/bpl4d2/{character or slot}"',
           '$bbox -13 -13 0 13 13 72', '$surfaceprop "flesh"', '$ambientboost', '$forcecapsules',
           '$mostlyopaque', *header, '$body character "model0.smd"',
           *[f'$include "{k}"' for k in defines], '$sequence reference "model0.smd" fps 1',

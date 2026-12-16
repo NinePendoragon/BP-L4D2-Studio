@@ -7,12 +7,13 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=re.search(r"^VERSION='([^']+)'",(ROOT/'src/build.py').read_text(encoding='utf8'),re.M)[1]
 FILES=[
+    'src/roster_rc17.nut',
     'BP-L4D2-Studio.exe','launcher/Studio.cs',
     'launcher/build.cmd',
     'BP-L4D2-Studio.cmd','build.cmd','build.ps1','settings.ps1','settings.xaml',
     'studio.ps1','studio.xaml','poses.xaml','LICENSE','NOTICE.txt','TRIAL.md',
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
-    'voice/packages.lock.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc14.nut',
+    'voice/packages.lock.json','voice/scenes.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc17.nut','src/scenes_rc17.nut',
 ]
 MODULES='actions arms audio bake blend_input build garments motion palette portraits preview source stock worker'
 

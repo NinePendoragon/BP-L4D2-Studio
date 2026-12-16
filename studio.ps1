@@ -12,6 +12,9 @@ foreach ($node in $layout.SelectNodes('//*[@Name]')) {
 $roles = [ordered]@{ Zoey='佐伊'; Rochelle='罗雪儿'; Nick='尼克'; Ellis='艾利斯'; Coach='教练'; Bill='比尔'; Francis='弗朗西斯'; Louis='路易斯' }
 foreach ($key in $roles.Keys) { [void]$Survivor.Items.Add("$($roles[$key])   /   $key") }
 $Survivor.SelectedIndex = 0
+[void]$CharacterNumber.Items.Add('原版替换')
+foreach ($n in 1..32) { [void]$CharacterNumber.Items.Add(('独立角色 {0:00} 号' -f $n)) }
+$CharacterNumber.SelectedIndex = 0
 $voices = @('auto','off')
 [void]$Voice.Items.Add('跟随存档音色')
 [void]$Voice.Items.Add('仅生成模型包')
@@ -22,9 +25,18 @@ foreach ($gender in 'F','M') {
         [void]$Voice.Items.Add("$label $index 号")
     }
 }
+function Update-VoiceNote {
+    $VoiceNote.Text = if ($CharacterNumber.SelectedIndex -gt 0) { '玩家与专服共用同一个 VPK' }
+        elseif ($Voice.SelectedIndex -eq 1) { '仅导出模型，不替换语音' }
+        elseif ($Actions.IsChecked) { '玩家完整包 + 自建专服语音包' }
+        else { '与模型合并为一个 VPK' }
+}
+$Actions.Add_Checked({ Update-VoiceNote })
+$Actions.Add_Unchecked({ Update-VoiceNote })
 $Voice.Add_SelectionChanged({
-    $VoiceGain.IsEnabled = $FriendlyFire.IsEnabled = $Actions.IsEnabled = $Voice.SelectedIndex -ne 1
-    $VoiceNote.Text = if ($Voice.SelectedIndex -eq 1) { '仅导出模型，不替换语音' } else { '与模型合并为一个 VPK' }
+    $VoiceGain.IsEnabled = $Voice.SelectedIndex -ne 1
+    $FriendlyFire.IsEnabled = $Actions.IsEnabled = $VoiceGain.IsEnabled -and $CharacterNumber.SelectedIndex -eq 0
+    Update-VoiceNote
 })
 $Voice.SelectedIndex = if ($env:BP_PAK_DIR) {0} else {1}
 if (!$env:BP_BLENDER -or !$env:L4D2_ROOT) { $Status.Text = '首次使用请点击「路径设置」，选择 Blender 和求生之路 2。' }
@@ -37,13 +49,38 @@ function Update-StudioLayout {
     foreach ($field in $Survivor,$Quality,$Shading,$Voice,$VoiceGain) {
         [Windows.Controls.DockPanel]::SetDock($field.Parent.Children[0], $dock)
     }
-    $Form.Margin = if ($compact) { '24,6' } else { '24,12' }
+    $Form.Margin = if ($compact) { '24,4' } else { '24,10' }
     foreach ($card in $ImportArea,$ModelSection,$VoiceSection,$Results) {
-        $card.Padding = if ($compact) { '20,5' } else { '20,12' }
+        $card.Padding = if ($compact) { '20,3' } else { '20,9' }
     }
     $Portrait.Height = [Math]::Max(180, $window.ActualHeight - 341)
 }
 $window.Add_SizeChanged({ Update-StudioLayout })
+$CharacterNumber.Add_SelectionChanged({
+    $custom = $CharacterNumber.SelectedIndex -gt 0
+    $NameLabel.Content = if ($custom) { '角色名（必填）' } else { '角色名（选填）' }
+    $RoleLabel.Content = if ($custom) { '动作骨架' } else { '替换幸存者' }
+    if ($custom -and !$script:stockOptions) {
+        $script:stockOptions = @($Arms.IsChecked,$Icons.IsChecked,$Actions.IsChecked,$FriendlyFire.IsChecked)
+        $Arms.IsChecked = $Icons.IsChecked = $FriendlyFire.IsChecked = $false
+        $Actions.IsChecked = $true
+        $Actions.Content = '动作语音随所选音色启用'
+        $Actions.ToolTip = '独立角色保留原版对白、反应、手臂和头像。可选仅生成模型包。'
+    } elseif (!$custom -and $script:stockOptions) {
+        $Arms.IsChecked = $script:stockOptions[0]
+        $Icons.IsChecked = $script:stockOptions[1]
+        $Actions.IsChecked = $script:stockOptions[2]
+        $FriendlyFire.IsChecked = $script:stockOptions[3]
+        $script:stockOptions = $null
+        $Actions.Content = '静音原版对白，启用动作语音'
+        $Actions.ToolTip = $script:actionTip
+    }
+    $Icons.IsEnabled = $Arms.IsEnabled = !$custom
+    $Actions.IsEnabled = $FriendlyFire.IsEnabled = !$custom -and $Voice.SelectedIndex -ne 1
+    Update-VoiceNote
+    Update-QualityNote
+})
+$script:actionTip = $Actions.ToolTip
 
 function Select-StudioFolder($box) {
     Add-Type -AssemblyName System.Windows.Forms
@@ -250,8 +287,10 @@ $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(300)
 function Toggle-Controls([bool]$enabled) {
     $RunButton.IsEnabled = $enabled -and [bool]$Blend.ToolTip
-    $VoiceGain.IsEnabled = $FriendlyFire.IsEnabled = $Actions.IsEnabled = $enabled -and $Voice.SelectedIndex -ne 1
-    foreach ($control in $Browse,$Voice,$Survivor,$Quality,$Shading,$Icons,$Arms,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
+    $VoiceGain.IsEnabled = $enabled -and $Voice.SelectedIndex -ne 1
+    $Icons.IsEnabled = $Arms.IsEnabled = $enabled -and $CharacterNumber.SelectedIndex -eq 0
+    $Actions.IsEnabled = $FriendlyFire.IsEnabled = $VoiceGain.IsEnabled -and $Arms.IsEnabled
+    foreach ($control in $Browse,$Voice,$Survivor,$Quality,$Shading,$CharacterName,$CharacterNumber,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
 }
 function Show-Result([string]$path) {
     $script:outDir = $path
@@ -300,6 +339,12 @@ function Show-Result([string]$path) {
     elseif ($report.requested_quality) { $Status.Text += "。顶点超限，已切换为轻量模式" }
     if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
     if ($report.audio.action_warning) { $Status.Text = "已生成 BP-$($report.role).vpk。$($report.audio.action_warning)" }
+    if ($report.number) {
+        $Status.Text = "已生成 $($report.display_name) · $($report.filename) · 两端安装后输入 !bp $($report.number)"
+        if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
+        elseif ($report.audio.action_warning) { $Status.Text += "。$($report.audio.action_warning)" }
+    } elseif ($report.server) { $Status.Text += '。专服包在 server 目录，本地开房只用完整包' }
+    if ($report.server_error) { $Status.Text = "已保留玩家完整包。专服包生成失败，$($report.server_error)" }
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
 }
@@ -337,10 +382,17 @@ function Start-StudioBuild {
         $role = @($roles.Keys)[$Survivor.SelectedIndex]
         $preset = @('low','balanced','high')[$Quality.SelectedIndex]
         $sound = $voices[$Voice.SelectedIndex]
+        $displayName = ($CharacterName.Text.Trim() -replace '\s+',' ')
+        if ($CharacterNumber.SelectedIndex -gt 0 -and !$displayName) { throw '请先填写独立角色的名字。' }
+        if ($displayName -and ($displayName -notmatch '^[\p{L}\p{N}_ .·-]+$' -or $displayName -match '^\d+$')) {
+            throw '角色名可用中英文、数字、空格和 _ . · -，不能全为数字。'
+        }
         $script:result = $null
         $arg = '-u "'+$PSScriptRoot+'\src\build.py"'
         $arg += ' "'+$Blend.ToolTip+'" --quality '+$preset
         $arg += ' --style ' + @('toon','base')[$Shading.SelectedIndex]
+        if ($displayName) { $arg += ' --name="' + $displayName + '"' }
+        if ($CharacterNumber.SelectedIndex -gt 0) { $arg += ' --number ' + $CharacterNumber.SelectedIndex }
         if (!$ClothFit.IsChecked) { $arg += ' --no-clothing-fit' }
         if (!$Arms.IsChecked) { $arg += ' --no-arms' }
         if (!$Icons.IsChecked) { $arg += ' --no-icons' }

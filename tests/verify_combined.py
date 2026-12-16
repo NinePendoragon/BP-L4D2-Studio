@@ -4,7 +4,7 @@ import sys,os,json,hashlib,struct,io,wave,tempfile
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from actions import PICKUP_LINES,FIRE_SKILLS,originals_all,allowed_actions,scripts,LOADER,CACHE
+from actions import SCENES,PICKUP_LINES,FIRE_SKILLS,originals_all,allowed_actions,scripts,LOADER,CACHE
 from stock import entries
 from audio import reaction,fmt
 
@@ -39,7 +39,7 @@ def audit(folder,game,fixture):
     report=json.loads((folder/'report.json').read_text(encoding='utf8'))
     slot=report['slot']
     voice=report['audio']
-    assert report['version'] == '1.0.0-rc.14' and voice['integrated'] and not voice['kept_original']
+    assert report['version'] == '1.0.0-rc.17' and voice['integrated'] and not voice['kept_original']
     groups=voice['actions']
     assert 'ult' not in groups and 'ult_jobs' not in voice
     assert voice['fire_skills']=={key:count*3 for key,(_,count) in FIRE_SKILLS.items()}
@@ -60,6 +60,8 @@ def audit(folder,game,fixture):
     assert {k:len(v) for k,v in groups['pickup'].items()}=={k:len(v) for k,v in PICKUP_LINES.items()}
     pickup_frames={Path('sound')/p:n for lines in groups['pickup'].values() for p,n in lines}
     assert len(pickup_frames)==7
+    assert groups['lines'].keys()==SCENES.keys()
+    pickup_frames.update({Path('sound')/p:n for p,n in groups['lines'].values()})
     files=list(folder.glob('*.vpk'))
     assert len(files)==1
     path=files[0]
@@ -68,6 +70,15 @@ def audit(folder,game,fixture):
     slot_names=originals_all(game,slot)
     actions=allowed_actions(slot,groups)
     approved=scripts(slot,groups)
+    server=report['server']
+    assert server['path']==f"server/left4dead2/addons/bp-server-{report['role'].lower()}.vpk"
+    host=folder/server['path']
+    assert host.stat().st_size==server['bytes'] and server['clips']==len(actions)
+    assert hashlib.sha256(host.read_bytes()).hexdigest()==server['sha256']
+    server_files=names(host)
+    shared=actions|set(approved)|{CACHE}
+    assert server_files=={x.as_posix().encode() for x in shared}|{b'addoninfo.txt'}
+    server_data={Path(k.decode()):data for k,data in entries(host,server_files-{b'addoninfo.txt'})}
     required=set(slot_names)|actions|set(approved)|{CACHE}
     cache=None
     pcm_sizes={}
@@ -77,6 +88,8 @@ def audit(folder,game,fixture):
     for key,blob in entries(path,keys.copy()):
         keys.remove(key)
         rel=Path(key.decode())
+        if rel in shared:
+            assert server_data.pop(rel)==blob,rel
         if rel in required:
             required.remove(rel)
             if rel==CACHE:
@@ -125,7 +138,8 @@ def audit(folder,game,fixture):
                     muted+=1
         else:
             assert rel.parts[0] in ('models','materials','addoninfo.txt'),rel
-    assert not required and not keys
+    assert not required and not keys and not server_data
+    print(host.name,'server payload matches player VPK, no models or stock replacements')
     assert struct.unpack_from('<4I',cache)==(2,3,0,len(actions))
     pos=16
     for rel in sorted(actions,key=lambda k:k.as_posix()):
@@ -148,11 +162,11 @@ def audit(folder,game,fixture):
 
 if __name__=='__main__':
     game=Path(os.environ['L4D2_ROOT'])
-    fixture=ROOT/'work/rc14/fixture'
+    fixture=Path(os.environ.get('BP_L4D2_FIXTURE',ROOT/'work/rc17/fixture'))
     for role in ('Zoey','Coach'):
         for report in sorted((ROOT/'output').glob('*-'+role+'/report.json'),reverse=True):
             r=json.loads(report.read_text(encoding='utf8'))
-            if r.get('version') == '1.0.0-rc.14' and (r.get('audio') or {}).get('actions'):
+            if r.get('version') == '1.0.0-rc.17' and (r.get('audio') or {}).get('actions'):
                 audit(report.parent,game,fixture)
                 break
         else:

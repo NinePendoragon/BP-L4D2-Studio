@@ -43,6 +43,15 @@ foreach(var group in feedback.RootElement.EnumerateObject())
     foreach(var cue in group.Value.EnumerateObject())
         if (!cue.Value.EnumerateObject().Any() || cue.Value.TryGetProperty(args[2],out _))
             events.Add(cue.Name);
+// Single-take gestures are shared by event name. Multi-take events must
+// select the current voice's own take; recording order varies by voice.
+using var sceneStream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("scenes.json");
+using var scenes=System.Text.Json.JsonDocument.Parse(sceneStream);
+foreach (var scene in scenes.RootElement.EnumerateObject()) {
+    var spec=scene.Value;
+    if (spec.ValueKind==System.Text.Json.JsonValueKind.String) events.Add(spec.GetString());
+    else if (spec.TryGetProperty(args[2],out var take)) events.Add(take[0].GetString());
+}
 int written=0;
 foreach(var evt in events.Distinct()) {
     var path=names.FirstOrDefault(p=>p.Contains("/Localized/Japanese/Events/Voice/") &&

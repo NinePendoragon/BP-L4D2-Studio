@@ -1,6 +1,7 @@
 // Run with Squirrel from a fixture directory containing both extracted script lists.
 local fired = []
 local lastSpeaker = null
+local emittedBy = []
 local cached = {}
 local callbacks = null
 local registrations = 0
@@ -14,18 +15,33 @@ local players = ["", "teenangst","coach","manager"]
 ::EmitSoundOn <- function(name,actor) {
     assert(name in cached)
     lastSpeaker = actor.GetModelName()
+    emittedBy.append(actor)
     fired.append(name)
+}
+class Spot {
+    x=0
+    inside=false
+    constructor(xx,ins){x=xx;inside=ins}
+    function _sub(b){return Spot(x-b.x,false)}
+    function Length(){return fabs(x.tofloat())}
 }
 local makeActor = function(id) {
     if (id == 0) return null
     return {inside=false,down=false,ledge=false,pin=null,kind=0,dead=false,dying=false,
-             function GetOrigin() {return this},
+             x=0,flags=0,hp=100,valid=true,custom=null,
+             function SetModel(path) {custom=path},
+             function GetOrigin() {return Spot(x,inside)},
+             function GetHealth() {return hp},
+             function GetMaxHealth() {return 100},
+             function GetHealthBuffer() {return 0},
+             function IsValid() {return valid},
              function IsDead() {return dead},
              function IsDying() {return dying},
              function IsIncapacitated() {return down},
              function IsSurvivor() {return kind==0},
              function GetZombieType() {return kind},
              function GetModelName() {
+                 if (custom!=null) return custom
                  if (id==1) return "Models\\Survivors\\Survivor_TeenAngst.MDL"
                  return "models/survivors/survivor_"+players[id]+".mdl"
              } }
@@ -34,7 +50,7 @@ local actors=[null,makeActor(1),makeActor(2),makeActor(3)]
 ::GetPlayerFromUserID <- function(id) {return actors[id]}
 ::NetProps <- {
     function GetPropEntity(actor,key) {return actor.pin==key ? actors[3] : null},
-    function GetPropInt(actor,key) {assert(key=="m_isHangingFromLedge");return actor.ledge ? 1 : 0}
+    function GetPropInt(actor,key) {if(key=="m_fFlags") return actor.flags;assert(key=="m_isHangingFromLedge");return actor.ledge ? 1 : 0}
 }
 ::NavMesh <- {function GetNearestNavArea(actor,limit,anyZ,los) {
     return {function HasSpawnAttributes(mask) {return mask==2048 && actor.inside}}
@@ -53,7 +69,8 @@ local timers=0
         local i=(prev==null) ? 1 : actors.find(prev)+1
         return i<actors.len() ? actors[i] : null
     }
-    return {function PrecacheSound(name) { loads++; cached[name] <- true }}
+    return {function PrecacheSound(name) { loads++; cached[name] <- true },
+            function PrecacheModel(name) {return 1}}
 }}
 ::IncludeScript <- function(name,data) { dofile.call(data,name+".nut") }
 ::__CollectGameEventCallbacks <- function(scope) {
@@ -70,16 +87,16 @@ function dispatch(name,e) {
 }
 dofile("mapspawn_addon.nut")
 dofile("mapspawn_addon.nut")
-assert(!::BPStudioAudioRC14.listening() && loads==cached.len())
+assert(!::BPStudioAudioRC17.listening() && loads==cached.len())
 local countAfterMap=loads
 for (local i=1;i<=2;i++) {
     // ScriptMode_Init replaces the registry. Director sees one hook per VPK.
     ::GameEventCallbacks <- {}
-    assert(!::BPStudioAudioRC14.listening())
+    assert(!::BPStudioAudioRC17.listening())
     dofile("director_base_addon.nut")
     dofile("director_base_addon.nut")
-    assert(::BPStudioAudioRC14.listening() && registrations==i)
-    assert(loads==countAfterMap && ::GameEventCallbacks.len()==26)
+    assert(::BPStudioAudioRC17.listening() && registrations==i)
+    assert(loads==countAfterMap && "give_weapon" in ::GameEventCallbacks)
     foreach (handlers in ::GameEventCallbacks) assert(handlers.len()==1)
 }
 dispatch("round_start",{})
@@ -127,7 +144,7 @@ dispatch("heal_begin",{userid=2})
 assert(fired.len()==10 && fired.top().find("coach/heal_")!=null)
 now+=3
 dispatch("revive_begin",{userid=1,subject=2})
-assert(fired.len()==11 && fired.top().find("teenangst/heal_")!=null)
+assert(fired.len()==11 && fired.top().find("teenangst/scene_assist")!=null)
 now+=3
 dispatch("pills_used",{userid=2})
 assert(fired.len()==12 && fired.top()=="bpstudio/coach/pills_all_00.wav")
@@ -197,7 +214,7 @@ dispatch("round_start",{})
 dispatch("item_pickup",{userid=1,item="rifle_ak47"})
 assert(fired.top()=="bpstudio/teenangst/pickup_rbl_00.wav")
 // Only a successful defib can trigger the greeting; the rescuer speaks.
-foreach (other in ["defibrillator_begin","defibrillator_interrupted","defibrillator_used_fail"])
+foreach (other in ["defibrillator_interrupted","defibrillator_used_fail"])
     assert(!(other in ::GameEventCallbacks))
 local beforeDefib=fired.len()
 foreach (e in [{},{userid=1},{subject=1},{userid=1,subject=1},{userid=3,subject=1},{userid=0,subject=1}])
@@ -229,7 +246,7 @@ callbacks.test()
 assert(fired.len()==beforeTest+1 && fired.top()=="bpstudio/teenangst/adrenaline_all_00.wav")
 // If no early hook ran, the director can still load the same banks.
 ::GameEventCallbacks <- {}
-delete ::BPStudioAudioRC14
+delete ::BPStudioAudioRC17
 dofile("director_base_addon.nut")
 dispatch("adrenaline_used",{userid=1})
 assert(fired.len()==beforeTest+2 && fired.top()=="bpstudio/teenangst/adrenaline_all_00.wav")
@@ -240,7 +257,8 @@ local startTime=now
 local tick=function(t) {
     now=startTime+t
     assert(timerScope.BPStudioIdleThink()==0.5)
-    assert(!("idleError" in ::BPStudioAudioRC14.logged))
+    assert(!("sceneError" in ::BPStudioAudioRC17.logged))
+    assert(!("idleError" in ::BPStudioAudioRC17.logged))
 }
 actors[3].inside=true
 tick(0)
@@ -292,6 +310,8 @@ assert(fired.len()==baseline+4 && fired.top().find("/help_")!=null)
 baseline++
 actors[1].down=false
 tick(652)
+assert(fired.len()==baseline+3) // do not cover the help call
+tick(654)
 assert(fired.len()==baseline+4)
 dispatch("round_end",{})
 tick(800)
@@ -447,4 +467,65 @@ actors[1].down=false
 actors[3].kind=0
 dispatch("friendly_fire",{attacker=3,victim=1})
 assert(fired.len()==baseline+3)
+// Expanded servers can reuse the same role many times. Observe the actual
+// recipient handle, since both the model name and the clip are identical.
+local bp=::BPStudioAudioRC17
+foreach (size in [9,12,16,24,32]) {
+    actors=[null]
+    players=[""]
+    for (local id=1;id<=size;id++) {
+        players.append(id%2==1 ? "teenangst" : "coach")
+        actors.append(makeActor(id))
+    }
+    dispatch("round_start",{})
+    bp.status()
+    emittedBy.clear()
+    for (local id=1;id<=size;id++) {
+        dispatch("pills_used",{userid=id})
+        dispatch("pills_used",{userid=id})
+        assert(emittedBy.len()==id && emittedBy.top()==actors[id])
+    }
+    foreach (id in [1,9]) {
+        dispatch("friendly_fire",{attacker=id,victim=2})
+        dispatch("player_hurt",{attacker=id,userid=2,dmg_health=5})
+        assert(emittedBy.top()==actors[id])
+    }
+    assert(emittedBy.len()==size+2)
+    dispatch("round_start",{})
+    emittedBy.clear()
+    actors[1].down=actors[9].down=true
+    tick(1200)
+    tick(1200.5)
+    tick(1205)
+    tick(1205.5)
+    assert(emittedBy.len()==4)
+    foreach (i,id in [1,9,1,9]) assert(emittedBy[i]==actors[id])
+    actors[1].down=actors[9].down=false
+    dispatch("revive_success",{userid=2,subject=1})
+    dispatch("revive_success",{userid=2,subject=9})
+    tick(1206.5)
+    assert(emittedBy.len()==6 && emittedBy[4]==actors[1] && emittedBy[5]==actors[9])
+    tick(1210)
+    dispatch("give_weapon",{userid=1,recipient=9,weapon=15})
+    assert(emittedBy.len()==7 && emittedBy.top()==actors[1])
+    local old=actors[9]
+    old.valid=false
+    actors[9]=makeActor(9)
+    tick(1214)
+    assert(emittedBy.len()==7 && !bp.replies.len() && !(old in bp.actors))
+    dispatch("pills_used",{userid=9})
+    assert(emittedBy.len()==8 && emittedBy.top()==actors[9])
+    dispatch("map_transition",{})
+    dispatch("finale_win",{})
+    assert(emittedBy.len()==10)
+    dispatch("round_start",{})
+    emittedBy.clear()
+    for (local id=1;id<=size;id++) actors[id].inside=true
+    tick(1220)
+    for (local i=0;i<size;i++) tick(1240+i*3)
+    assert(emittedBy.len()==size)
+    for (local id=1;id<=size;id++) assert(emittedBy.find(actors[id])!=null)
+    assert(timers==2)
+    print("Expanded team OK "+size+" survivors\n")
+}
 print("PASS drink pair on consumer, apology speaker and deduplication, short help, safe room 20s + 40s loop, Tank, Witch, specials, victory once, help every 5s, pin transitions, rescue thanks, room reset, stagger, defib success only, rescuer identity, 4 pickups, sharing, duplicate guard, all fire clips, two Director resets, late init, test probe, revive, pills, toss, two packs, adrenaline, old bank, actor selection, deduplication, cooldown, fire rotation, unrelated actors\n")

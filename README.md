@@ -2,9 +2,9 @@
 
 **L4D2 MOD 工坊（BP L4D2 Studio）是《蓝色协议》Blender 角色导出器 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。**
 
-请先用 BP Character Studio 将角色导出为完整的 `.blend` 文件。工坊会把这个文件转换为《求生之路 2》幸存者 MOD，将角色模型、第一人称手臂、头像及可选语音打包为一个 VPK。
+请先用 BP Character Studio 将角色导出为完整的 `.blend` 文件。工坊会把这个文件转换为《求生之路 2》幸存者 MOD，支持按名字选择独立角色，也可替换原版幸存者的模型、第一人称手臂、头像和语音。
 
-**[下载 BP Character Studio 导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases)** · [工坊 1.0 RC14 预发布](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/tag/v1.0.0-rc.14) · [试用指南](TRIAL.md) · [测试方法](docs/testing.md)
+**[下载 BP Character Studio 导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases)** · [工坊 1.0 RC17 预发布](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/tag/v1.0.0-rc.17) · [试用指南](TRIAL.md) · [测试方法](docs/testing.md)
 
 ## 在导出器中启用工坊（推荐）
 
@@ -14,7 +14,7 @@
 2. 导出角色后，在「导出结果」中选中对应的 `.blend`，点击「发送到 L4D2 MOD 工坊」。
 3. 首次使用时，打开工坊右上角的「路径设置」，选择 Blender 4.4 和《求生之路 2》根目录。
 
-**从旧版升级**　关闭工坊，在导出器的「插件」中点击「检查插件更新」，选择 1.0.0-rc.14。需要语音时，请在更新后的工坊目录重新运行 `setup-voice.cmd`，再生成并替换旧 VPK。只生成模型可跳过语音安装。
+**从旧版升级**　关闭工坊，在导出器的「插件」中点击「检查插件更新」，选择 1.0.0-rc.17。需要语音时，请在更新后的工坊目录重新运行 `setup-voice.cmd`，再生成并替换旧 VPK。只生成模型可跳过语音安装。
 
 ![L4D2 MOD 工坊主界面](docs/studio.png)
 
@@ -22,15 +22,24 @@
 
 独立版同样依赖 BP Character Studio 导出的完整 `.blend`，需要保留 `Character` 网格、骨架、控制数据、打包贴图和 `bp_appearance`。已有该文件时，转换期间无需运行导出器。
 
-下载并完整解压 [RC14 试用包](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.14/BP-L4D2-Studio-1.0.0-rc.14-trial.zip)，双击 `BP-L4D2-Studio.exe`，在「路径设置」中选择 Blender 和游戏根目录，然后将模型拖入工坊。只做模型时可以留空语音资源路径。
+下载并完整解压 [RC17 试用包](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.17/BP-L4D2-Studio-1.0.0-rc.17-trial.zip)，双击 `BP-L4D2-Studio.exe`，在「路径设置」中选择 Blender 和游戏根目录，然后将模型拖入工坊。只做模型时可以留空语音资源路径。
 
 ## 生成和安装 MOD
 
 两种启动方式都需要 Windows 64 位、Blender 4.4、《求生之路 2》和 Steam 工具库中的 Left 4 Dead 2 Authoring Tools。
 
-1. 选择要替换的幸存者。首次建议用「精细 · 2048」「三渲二 · 色板烘焙」和「仅生成模型包」。
-2. 点击「生成 MOD」。完成后，工坊会自动滚到「生成结果」，可查看全身、手臂和姿势检查。点击「返回设置」可继续调整，每次生成的文件都会单独保存。
+1. 在「角色设置」中选择「原版替换」或独立角色编号。独立角色需要填写名字并选择动作骨架。首次建议用「精细 · 2048」「三渲二 · 色板烘焙」和「仅生成模型包」。
+2. 点击「生成 MOD」。完成后，工坊会自动滚到「生成结果」，可查看全身和姿势检查，生成第一人称手臂时也能预览双手。点击「返回设置」可继续调整，每次生成的文件都会单独保存。
 3. 点击「打开输出目录」找到 VPK。退出游戏，移走同一角色的旧替换包，再把生成的 VPK 放入 `left4dead2/addons`。进入游戏后在附加内容里启用。移走该 VPK 即可撤销。
+
+## 本地开房和自建云服
+
+RC17 支持角色命名和 01–32 号独立角色。需要更多玩家时继续用已有的扩位插件。独立编号不增加服务器人数上限。
+
+- **独立角色**可以使用相同动作骨架，各自拥有模型、材质与可选的动作语音。专服和玩家都安装同一批 `bp-character-*.vpk`，进游戏输入 `!bp` 查看名单、`!bp 9` 或 `!bp 晴岚` 选角、`!bp 0` 还原。第一人称手臂、原版对白和头像保持原样。详见[独立角色与自定义名字](TRIAL.md#独立角色与自定义名字)。
+- **原版替换**沿用八名幸存者，完整动作语音模式另生成精简专服包。游戏内房主和队友使用完整 VPK，独立专服使用 `server/left4dead2/addons` 内的 VPK。详见[部署与排查](TRIAL.md#原版替换的本地服和自建专服)。
+
+超过四个语音库时会优先保留常用动作，减少随机变体和部分互动。32 个编号已进行离线模拟，实际联机兼容性仍待验证。
 
 ## Windows 启动方式
 
@@ -53,13 +62,15 @@
 
 ## 语音
 
-语音可选。首次使用请按[试用指南](TRIAL.md#可选语音)运行 `setup-voice.cmd` 并配置本机资源。启用「静音原版对白，启用动作语音」会静音该角色未匹配的原版对白和警告，可能缺少部分队友提示。工具不加入背景音乐。
+RC17 包含递药答谢、救援互动、安全屋对话、遭遇提醒和状态反应。八名幸存者都能搭配 12 套音色。详见[队友互动](TRIAL.md#rc15-队友互动)。
+
+语音可选。首次使用请按[试用指南](TRIAL.md#可选语音)运行 `setup-voice.cmd` 并配置本机资源。原版替换模式启用「静音原版对白，启用动作语音」会静音该角色未匹配的原版对白和警告，可能缺少部分队友提示。工具不加入背景音乐。
 
 **动作语音需要房主加载脚本**，听到新语音的玩家也需要安装相同角色包。建议先在单机或自己创建的房间试用。
 
-| 场景 | RC14 行为 |
+| 场景 | RC17 行为 |
 | --- | --- |
-| 倒地、挂边或被特感控制 | 检测到遇险时短呼救，之后每 5 秒一次。队友救援成功后道谢 |
+| 倒地、挂边或被特感控制 | 检测到遇险时短呼救，之后每人间隔至少 5 秒，同角色错开。队友救援成功后道谢 |
 | 电击器复活 | 施救者成功救回队友后说「主人，欢迎回来」，获救者稍后回应 |
 | 服用止痛药、注射肾上腺素 | 止痛药成功后连播喝饮料和喝完的原声。肾上腺素成功后播放火龙附身长吼 |
 | 误伤队友 | 误伤者道歉，5 秒内最多一次。「被队友误伤时使用轻伤语音」只控制受伤者 |
@@ -76,6 +87,7 @@
 ```bat
 build.cmd "character.blend" --role Zoey --quality balanced --style toon --voice off
 build.cmd "character.blend" --role Coach --quality high --voice auto --friendly-fire
+build.cmd "character.blend" --number 9 --name "晴岚" --role Zoey --voice auto
 build.cmd --help
 ```
 

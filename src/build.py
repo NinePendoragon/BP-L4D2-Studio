@@ -24,7 +24,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame
 from audio import build_voice, voice_code, reaction
 from stock import read_files
 
-VERSION='1.0.0-rc.14'
+VERSION='1.0.0-rc.17'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -47,16 +47,19 @@ def run(folder,command,label,timeout=420):
     return log
 
 
-def validate_payload(addon,role,voice):
+def validate_payload(addon,role,voice,character=None,name=''):
     groups=voice.get('actions') if isinstance(voice,dict) else None
     scripts={}
     required=set()
-    if groups:
-        slot=ROLES[role]
-        scripts=actions.scripts(slot,groups)
-        clips=actions.allowed_actions(slot,groups)
-        scripts[actions.CACHE]=actions.sound_cache(addon,clips)
-        required=set(actions.originals_all(GAME,slot)) | clips | set(scripts)
+    if groups or character:
+        slot=character or ROLES[role]
+        scripts=actions.scripts(slot,groups or {},name)
+        clips=actions.allowed_actions(slot,groups or {})
+        if clips:
+            scripts[actions.CACHE]=actions.sound_cache(addon,clips)
+        required=clips | set(scripts)
+        if not character:
+            required.update(actions.originals_all(GAME,slot))
     speaker='teengirl' if role=='Zoey' else ROLES[role]
     reactions=Path('sound/player/survivor/voice')/speaker
     for item in addon.rglob('*'):
@@ -65,9 +68,14 @@ def validate_payload(addon,role,voice):
         rel=item.relative_to(addon)
         if rel.as_posix()=='addoninfo.txt':
             continue
-        if groups and rel.parts[0] in ('sound','scripts'):
+        if (groups or character) and rel.parts[0] in ('sound','scripts'):
             allowed=rel in required and (rel not in scripts or item.read_bytes()==scripts[rel])
             required.discard(rel)
+        elif character:
+            allowed=(rel.parent==Path('models/survivors') and rel.name in
+                     {character+ext for ext in ('.mdl','.vvd','.dx90.vtx','.phy')} or
+                     rel.parent==Path('materials/models/bpl4d2')/character and
+                     rel.suffix in ('.vtf','.vmt'))
         elif rel.parts[0]=='sound':
             allowed=voice and rel.parent==reactions and reaction(rel.name,True)
         else:
@@ -81,15 +89,51 @@ def validate_payload(addon,role,voice):
         raise ValueError('缺少语音或事件文件 '+str(len(required)))
 
 
-def package(folder, addon, dest, role, voice=False):
-    validate_payload(addon,role,voice)
+def package(folder, addon, dest, role, voice=False, character=None, name=''):
+    if character:
+        for rel,content in actions.scripts(character,(voice or {}).get('actions',{}),name).items():
+            (addon/rel).parent.mkdir(parents=True,exist_ok=True)
+            (addon/rel).write_bytes(content)
+    validate_payload(addon,role,voice,character,name)
     title=f'BP Studio - {role} Survivor'+(' + Voice' if voice else '')
+    if character:
+        title=f'BP {character[-2:]} - {name}'
+    elif name:
+        title=f'BP {role} - {name}'
     flags=' "addonContent_Survivor" "1"\n'
     if voice:
         flags+=' "addonContent_Sound" "1"\n'
+    write_vpk(folder,addon,dest,title,flags)
+
+
+def package_server(folder,addon,out,role,voice):
+    """Copy only the verified event scripts and custom sounds needed by a dedicated host."""
+    if not voice or not voice.get('actions'):
+        return None
+    groups=voice['actions']
+    slot=ROLES[role]
+    clips=actions.allowed_actions(slot,groups)
+    files=actions.scripts(slot,groups)
+    files[actions.CACHE]=actions.sound_cache(addon,clips)
+    server=folder/'server'
+    server.mkdir()
+    for rel in sorted(clips | set(files)):
+        target=server/rel
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if rel in files and (addon/rel).read_bytes()!=files[rel]:
+            raise ValueError('服务器与玩家包不一致 '+rel.as_posix())
+        shutil.copyfile(addon/rel,target)
+    dest=out/'server'/'left4dead2'/'addons'/f'bp-server-{role.lower()}.vpk'
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    write_vpk(folder,server,dest,f'BP Studio - {role} Dedicated Server',' "addonContent_Sound" "1"\n')
+    return dict(path=dest.relative_to(out).as_posix(),bytes=dest.stat().st_size,
+                sha256=hashlib.sha256(dest.read_bytes()).hexdigest(),clips=len(clips))
+
+
+def write_vpk(folder,addon,dest,title,flags):
     (addon/'addoninfo.txt').write_text(
         f'"AddonInfo"\n{{\n "addonSteamAppID" "550"\n "addonTitle" "{title}"\n'
-        f' "addonVersion" "{VERSION}"\n "addonAuthor" "BP L4D2 Studio"\n{flags}}}\n',encoding='ascii')
+        f' "addonVersion" "{VERSION}"\n "addonAuthor" "BP L4D2 Studio"\n{flags}}}\n',encoding='utf8')
     run(folder,[BIN/'vpk.exe',addon.name],addon.name+'-pack')
     target=addon.with_suffix('.vpk')
     run(folder,[BIN/'vpk.exe','l',target],addon.name+'-list')
@@ -161,8 +205,8 @@ def materials(folder, addon, slot, kinds):
                 atlas_bytes=len(raw),texture_format={13:'DXT1',15:'DXT5'}.get(struct.unpack_from('<I',raw,52)[0],'other'))
 
 
-def compile_model(folder,role,adjust_clothing=True):
-    bones=prepare(KIT,role,folder)
+def compile_model(folder,role,adjust_clothing=True,character=None):
+    bones=prepare(KIT,role,folder,character)
     game=folder/'game'
     game.mkdir()
     shutil.copyfile(GAME/'left4dead2/gameinfo.txt',game/'gameinfo.txt')
@@ -230,12 +274,12 @@ def check_role(game,role,mdl):
     return expected
 
 
-def stage_model(folder,role,kinds,icons=True,first_person=None):
+def stage_model(folder,role,kinds,icons=True,first_person=None,character=None):
     slot=ROLES[role]
     addon=folder/'model'
     models=addon/'models/survivors'
     models.mkdir(parents=True)
-    prefix='survivor_'+slot
+    prefix=character or 'survivor_'+slot
     for ext in ['mdl','phy','dx90.vtx','vvd']:
         file=folder/'game/models/survivors'/(prefix+'.'+ext)
         if not file.stat().st_size:
@@ -250,7 +294,7 @@ def stage_model(folder,role,kinds,icons=True,first_person=None):
     if first_person:
         arms.include(folder,addon,first_person)
         kinds=sorted(set(kinds).union(first_person['materials']))
-    info=materials(folder,addon,slot,kinds)
+    info=materials(folder,addon,character or slot,kinds)
     info['animations']=check_role(GAME,role,mdl)
     info['arms']=first_person
     info["portraits"]=icon_textures(folder,addon,role) if icons else {}
@@ -269,24 +313,33 @@ def blender(folder,script,*args,blend=None):
 
 
 def build(args):
+    args.name=actions.display_name(args.name)
+    if args.number:
+        if not args.name:
+            raise ValueError('独立角色需要填写角色名')
+        if args.keep_original and args.voice!='off':
+            raise ValueError('独立角色支持动作语音或仅模型，不能替换共用的原版反应语音')
+        args.arms=args.icons=args.friendly_fire=False
     outroot=ROOT/'output'
     outroot.mkdir(exist_ok=True)
     (ROOT/'work').mkdir(exist_ok=True)
-    dest=outroot/(datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'-'+args.role)
+    label=f'BP{args.number:02}' if args.number else args.role
+    dest=outroot/(datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'-'+label)
     with tempfile.TemporaryDirectory(prefix='job-',dir=ROOT/'work') as d:
         stage=Path(d)
         out=stage/'result'
         out.mkdir()
         meta=build_model(args,stage,out)
-        meta.update(version=VERSION,slot=ROLES[args.role])
+        meta.update(version=VERSION,slot=ROLES[args.role],display_name=args.name,number=args.number)
         meta['sha256']={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(out.glob('*.vpk'))}
         (out/'report.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf8')
         out.rename(dest)
     progress(100,str(dest))
-    return 2 if 'audio_error' in meta else 0
+    return 2 if 'audio_error' in meta or 'server_error' in meta else 0
 
 
 def build_model(args,stage,out):
+    character=actions.CHARACTERS[args.number-1] if args.number else None
     blend=args.blend.resolve()
     if blend.suffix.lower()!='.blend' or not blend.is_file():
         raise ValueError("请选择已有的 .blend 文件")
@@ -304,7 +357,7 @@ def build_model(args,stage,out):
         retries=('tight',None) if meta['compact_mesh'] else ('compact','tight',None)
     for retry in retries:
         try:
-            kinds=compile_model(stage,args.role,args.clothing)
+            kinds=compile_model(stage,args.role,args.clothing,character)
             break
         except RuntimeError as exc:
             if not retry or args.quality=='low' or 'too many verts' not in str(exc).lower():
@@ -329,16 +382,16 @@ def build_model(args,stage,out):
     blender(stage,'preview',out/'preview.png','icons' if args.icons else 'model',*(['arms'] if first_person else []),
             *(['detail'] if first_person and first_person['high_detail'] else []))
     progress(72,'转换材质并验证角色资源')
-    meta['model']=stage_model(stage,args.role,kinds,args.icons,first_person)
+    meta['model']=stage_model(stage,args.role,kinds,args.icons,first_person,character)
     meta['audio']=None
     if args.voice!='off':
         progress(82,'本地解析语音事件并匹配原版采样长度')
         try:
             # Keep incomplete audio isolated until all checks have passed.
             audio=stage/'audio'
-            stats=build_voice(GAME,ROLES[args.role],stage/'bank',audio,voice_code(meta,args.voice),
+            stats=build_voice(GAME,character or ROLES[args.role],stage/'bank',audio,voice_code(meta,args.voice),
                               args.friendly_fire,args.voice_gain,not args.keep_original)
-            validate_payload(audio,args.role,stats)
+            validate_payload(audio,args.role,stats,character)
             for name in ('sound','scripts'):
                 if (audio/name).exists():
                     (audio/name).rename(stage/'model'/name)
@@ -351,15 +404,30 @@ def build_model(args,stage,out):
             meta['audio_error']=str(exc)
             print('语音失败，已保留模型包。'+str(exc),flush=True)
     progress(96,'合并并逐项校验角色 VPK')
-    output=out/('BP-'+args.role+'.vpk')
-    package(stage,stage/'model',output,args.role,meta['audio'])
+    output=out/(f'bp-character-{args.number:02}.vpk' if character else 'BP-'+args.role+'.vpk')
+    meta['filename']=output.name
+    package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)
     meta['model']['vpk_bytes']=output.stat().st_size
+    if character:
+        meta['character_model']=f'models/survivors/{character}.mdl'
+        meta['server']=dict(path=output.name,shared=True,bytes=output.stat().st_size,
+                            sha256=hashlib.sha256(output.read_bytes()).hexdigest())
+    elif meta['audio'] and meta['audio'].get('actions'):
+        progress(98,'生成自建专服语音包，校验脚本和音频')
+        try:
+            meta['server']=package_server(stage,stage/'model',out,args.role,meta['audio'])
+        except Exception as exc:
+            shutil.rmtree(out/'server',ignore_errors=True)
+            meta['server_error']=str(exc)
+            print('专服包生成失败，已保留玩家完整包。'+str(exc),flush=True)
     return meta
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('blend',type=Path)
+    parser.add_argument('--name',default='',help='角色显示名，独立角色必填')
+    parser.add_argument('--number',type=int,choices=range(1,33),help='独立角色编号 1–32，不填则替换原版幸存者')
     parser.add_argument('--keep-original',action='store_true',help='保留对白，仅替换反应，不加入动作脚本')
     parser.add_argument('--friendly-fire',action='store_true',help='用受击短音替换队友误伤抱怨')
     parser.add_argument('--voice-gain',type=int,choices=[0,8,12],default=8,help='反应语音增益（dB），自动限制峰值')
