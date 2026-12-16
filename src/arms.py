@@ -127,6 +127,46 @@ def split_corners(active):
     return np.concatenate(parent),np.concatenate(corners)
 
 
+def relax_palm(xyz,faces,w,gloved):
+    """Short tangential passes on palm and proximal joints. Pin cuffs, tips and seams."""
+    if not len(faces):
+        return
+    edges,count=np.unique(np.sort(np.stack([faces,np.roll(faces,1,axis=1)],2).reshape(-1,2),1),
+                          axis=0,return_counts=True)
+    a,b=np.concatenate([edges,edges[:,::-1]]).T
+    degree=np.bincount(a,minlength=len(xyz))
+    mobile=(degree>=3)&(w[:,1]<.4)&(w[:,5::3].sum(1)<.18)
+    mobile[edges[count!=2]]=False
+    if gloved:
+        mobile&=w[:,3:].sum(1)>.50
+    if not mobile.any():
+        return
+    def cross(points):
+        p,q,r=points[faces].transpose(1,0,2)
+        return np.cross(q-p,r-p)
+    base=cross(xyz)
+    start=xyz.copy()
+    for _ in range(3):
+        total=np.zeros_like(xyz)
+        np.add.at(total,a,xyz[b]-xyz[a])
+        normals=np.zeros_like(xyz)
+        np.add.at(normals,faces,cross(xyz)[:,None,:])
+        normals/=np.maximum(1e-10,np.linalg.norm(normals,axis=1,keepdims=True))
+        step=total/np.maximum(degree,1)[:,None]
+        step-=.65*normals*(step*normals).sum(1,keepdims=True)
+        step[~mobile]=0
+        offset=xyz+.24*step-start
+        length=np.linalg.norm(offset,axis=1,keepdims=True)
+        proposed=start+offset*np.minimum(1,.045/np.maximum(length,1e-10))
+        for attempt in range(8):
+            flipped=(cross(proposed)*base).sum(1)<.25*(base*base).sum(1)
+            if not flipped.any():
+                xyz[:]=proposed
+                break
+            fixed=np.unique(faces[flipped])
+            proposed[fixed]=xyz[fixed]
+
+
 def smooth_skin(xyz,faces,uv,slots,w,normals,skin,gloved=False):
     """One bounded Loop pass on first-person skin or glove fingers."""
     selected=faces[skin]
@@ -178,6 +218,7 @@ def smooth_skin(xyz,faces,uv,slots,w,normals,skin,gloved=False):
     # Rebuild smooth normals on the fitted surface, so rotated finger joints
     # and stitched wrist vertices share lighting even across UV boundaries.
     f=faces[skin]
+    relax_palm(xyz,f,w,gloved)
     p=xyz[f]
     edge=np.roll(p,-1,axis=1)-p
     other=np.roll(p,1,axis=1)-p
@@ -359,6 +400,7 @@ def one_side(data,bones,side,high=False):
         cover=gloves.any() and np.any(w[faces[gloves],3:].sum(2)>.5)
         xyz,faces,uv,slots,w,normals=smooth_skin(xyz,faces,uv,slots,w,normals,
                                                 gloves if cover else skin,gloved=cover)
+    normals/=np.maximum(1e-9,np.linalg.norm(normals,axis=2,keepdims=True))
     order=np.argsort(-w,axis=1)[:,:3]
     weights=np.take_along_axis(w,order,axis=1)
     weights[weights<.001]=0

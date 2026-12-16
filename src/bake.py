@@ -210,6 +210,11 @@ def restore_normals(mesh,original,regions,normals):
     src_loops=array(original.loop_triangles,'loops',3,np.int32)
     src_slots=np.array([t.material_index for t in original.loop_triangles])
     src_normals=array(original.corner_normals,'vector',3)
+    attr=original.attributes.get('bp_face_normal')
+    if attr and attr.domain=='POINT' and attr.data_type=='FLOAT_VECTOR':
+        custom=array(attr.data,'vector',3)[array(original.loops,'vertex_index',1,np.int32).ravel()]
+        valid=np.linalg.norm(custom,axis=1)>.5
+        src_normals[valid]=custom[valid]
     dst_slots=np.array([t.material_index for t in mesh.loop_triangles])
     dst_faces=array(mesh.loop_triangles,'vertices',3,np.int32)
     dst_loops=array(mesh.loop_triangles,'loops',3,np.int32)
@@ -236,6 +241,9 @@ def restore_normals(mesh,original,regions,normals):
         values/=np.maximum(lengths,1e-8)
         loops=dst_loops[target].ravel()
         valid=(lengths[:,0]>.1)[remap]
+        if '_fac_' not in original.materials[mat].name.lower():
+            # Never borrow a back-facing normal from the opposite side of a thin card.
+            valid&=(normals[loops]*values[remap]).sum(1)>.35
         normals[loops[valid]]=values[remap[valid]]
     return normals
 
@@ -254,12 +262,12 @@ def bone_weights(tmp,rig):
     for v in mesh.vertices:
         for ref in v.groups:
             weights[v.index, mapping[ref.group]] += ref.weight
+    weights/=np.maximum(weights.sum(1,keepdims=True),1e-8)
     return names,weights
 
 
 def head_ink(obj,rig):
-    # Extract before UV projection. The Studio hull already carries inverted
-    # winding and thickness. Keep only rigid head parts, never arm decorations.
+    # Use the native head outline as an opt-in, then rebuild on the actual LOD.
     mesh=obj.data
     flag=mesh.attributes.get('bp_native_outline')
     if not flag:
@@ -274,12 +282,46 @@ def head_ink(obj,rig):
     faces=faces[active & rigid[faces].all(1)]
     if not len(faces):
         return None
-    indices,remap=np.unique(faces.ravel(),return_inverse=True)
-    mat=np.array(obj.matrix_world.to_3x3())
-    xyz=array(mesh.vertices,'co',3)[indices]@mat.T+np.array(obj.matrix_world.translation)
-    normals=array(mesh.vertices,'normal',3)[indices]@np.linalg.inv(mat)
-    normals/=np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-8)
-    return xyz,normals,remap.reshape(-1,3).astype(np.int32),w[indices]
+    return True
+
+
+def detail_group(tmp):
+    # In the collapse modifier low weights increase edge cost. A zero pins
+    # both ends, so reserve it for very small, disconnected facial features.
+    group=tmp.vertex_groups.new(name="BP reduction")
+    sets=[set() for _ in tmp.data.materials]
+    for polygon in tmp.data.polygons:
+        sets[polygon.material_index].update(polygon.vertices)
+    for slot,mat in enumerate(tmp.data.materials):
+        name=mat.name.lower() if mat else ''
+        weight=(.015 if any(t in name for t in ('_eye','_brw_','_nose_','_mouth'))
+                else .10 if '_fac_' in name else .68 if '_har_' in name
+                else .80 if '_glv_' in name else 1.)
+        ids=sets[slot]
+        if ids:
+            group.add(sorted(ids),weight,'REPLACE')
+    return group
+
+
+def movement(obj):
+    # Keep BP auxiliary weights before collapsing the rig to survivor bones.
+    mask=np.zeros((len(obj.vertex_groups),4),np.float32)
+    for g in obj.vertex_groups:
+        name=g.name.lower().split('.')[0]
+        if ('mouth' in name or 'teeth' in name) and 'down' in name:
+            mask[g.index,0]=.4 if 'side' in name else 1.
+        if 'mouth' in name and '_s' in name:
+            mask[g.index,1]=1.
+        if 'hair' in name and 'front' not in name and '_opt' in name:
+            mask[g.index,2]=1.
+        if 'hip' in name and ('_bdu' in name or '_bdl' in name) and '_opt' in name:
+            mask[g.index,3]=1.
+    result=np.zeros((len(obj.data.vertices),4),np.float32)
+    for v in obj.data.vertices:
+        for g in v.groups:
+            if mask[g.group].any():
+                result[v.index]+=g.weight*mask[g.group]
+    return result.clip(0,1)
 
 
 def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
@@ -292,10 +334,16 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
     joined=stitch_skin(tmp.data,regions)
     print('LOD',level,'joined skin vertices',joined,flush=True)
     if ratio < .999:
+        detail=detail_group(tmp) if level in (0,1) else None
         mod = tmp.modifiers.new("Distance", "DECIMATE")
+        if detail:
+            mod.vertex_group=detail.name
+            mod.vertex_group_factor=4. if level==0 else 1.25
         mod.ratio = ratio
         mod.use_collapse_triangulate = True
         bpy.ops.object.modifier_apply(modifier=mod.name)
+        if detail:
+            tmp.vertex_groups.remove(tmp.vertex_groups['BP reduction'])
     mesh = tmp.data
     mesh.calc_loop_triangles()
     bones = rig.data.bones
@@ -306,6 +354,8 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
     mat = np.array(tmp.matrix_world.to_3x3())
     xyz = xyz @ mat.T + np.array(tmp.matrix_world.translation)
     normals = array(mesh.corner_normals,"vector",3)
+    regions.update(i for i,m in enumerate(mesh.materials) if m and
+                   any(t in m.name.lower() for t in ('_har_', '_glv_')))
     restore_normals(mesh,obj.data,regions,normals)
     normals = normals @ np.linalg.inv(mat)
     faces = array(mesh.loop_triangles,"vertices",3,np.int32)
@@ -331,8 +381,13 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
     normals=normals[loops]
     uv=uv[loops]
     body_count=len(faces)
+    controls=movement(tmp)[used]
     if ink is not None:
-        p,n,f,w=ink
+        from look import silhouette
+        ink=silhouette(xyz,faces,weights,material_names[material_ids],names)
+    if ink is not None:
+        p,n,f,w,source=ink
+        controls=np.concatenate([controls,controls[source]])
         faces=np.concatenate([faces,f+len(xyz)])
         xyz=np.concatenate([xyz,p])
         weights=np.concatenate([weights,w])
@@ -341,7 +396,7 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
         slots=np.concatenate([slots,np.full(len(f),'ink')])
         material_ids=np.append(material_ids,np.full(len(f),len(material_names),np.int32))
         material_names=np.append(material_names,'BP_ink')
-    np.savez(dest/f"mesh{level}.npz",material_ids=material_ids,material_names=material_names,
+    np.savez(dest/f"mesh{level}.npz",controls=controls,material_ids=material_ids,material_names=material_names,
              eye_vertices=eye_vertices,xyz=xyz, normals=normals, faces=faces,
              uv=uv, slots=slots, names=names, weights=weights, joints=joints)
     return body_count, int((~keep).sum())
@@ -370,7 +425,7 @@ def reuse_detail(dest):
     data['faces']=idx.reshape(-1,3).astype(np.int32)
     for name in ('uv','normals','material_ids','slots'):
         data[name]=np.concatenate([data[name][keep],near[name][add]])
-    for name in ('xyz','weights'):
+    for name in ('xyz','weights','controls'):
         data[name]=np.concatenate([data[name],near[name]])[used]
     eyes=[i for i,n in enumerate(materials) if '_eye_' in n.lower()]
     data['eye_vertices']=np.unique(data['faces'][np.isin(data['material_ids'],eyes)])
@@ -403,9 +458,6 @@ def main():
     if not count:
         obj.data.calc_loop_triangles()
         count = len(obj.data.loop_triangles)
-    if count>budgets[0]:
-        # A non-decimated hull over a collapsed surface can leak through.
-        ink=None
     # A compact third-person fallback must not simplify fingers in close-up.
     if preset=='high' and 'hands' in options and count>budgets[0]:
         geometry(obj,rig,dest,kinds,'Hands',1.)
@@ -426,13 +478,17 @@ def main():
             ratio=max(.48, min(.92,58000/total))
             budgets=[int(b*ratio) for b in budgets]
             print('Dense body: estimated split vertices',total,'new budgets',budgets,flush=True)
-            counts=[geometry(obj,rig,dest,kinds,i,b/count) for i,b in enumerate(budgets)]
+            counts=[geometry(obj,rig,dest,kinds,i,b/count,ink if i==0 else None) for i,b in enumerate(budgets)]
     triangles, markers = zip(*counts)
     if preset!='low' and not reduced and count<=budgets[0]:
         triangles=(triangles[0],reuse_detail(dest),triangles[2])
-    summary = dict(style=style,baked_materials=shaded,triangles=triangles,removed_markers=markers,texture=size,gender=meta.get("gender"),voice_id=meta.get("voice_id"),
-                   source_triangles=count,removed_outline=bool(removed and ink is None),
-                   outline_triangles=len(ink[2]) if ink is not None else 0,
+    with np.load(dest/'mesh0.npz') as mesh:
+        ink_count=int((mesh['slots']=='ink').sum())
+    from look import pad_atlas
+    padded=pad_atlas(dest)
+    summary = dict(extended_texels=padded,style=style,baked_materials=shaded,triangles=triangles,removed_markers=markers,texture=size,gender=meta.get("gender"),voice_id=meta.get("voice_id"),
+                   source_triangles=count,removed_outline=bool(removed and not ink_count),
+                   outline_triangles=ink_count,
                    detail_uv=size>=2048,compact_mesh=reduced)
     (dest/"mesh.json").write_text(json.dumps(summary),encoding="utf-8")
     print(summary,flush=True)

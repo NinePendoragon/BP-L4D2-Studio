@@ -78,7 +78,20 @@ def shade(mat, target, palette, hair):
                    and tree.nodes.get('BP garment shadow visibility') is not None)
     dot = node('ShaderNodeVectorMath')
     dot.operation = 'DOT_PRODUCT'
-    link(node('ShaderNodeNewGeometry').outputs['Normal'], dot.inputs[0])
+    normal=node('ShaderNodeNewGeometry').outputs['Normal']
+    if face:
+        # Old blends have no authored direction. Missing attributes return zero.
+        attr=node('ShaderNodeAttribute')
+        attr.attribute_name='bp_face_normal'
+        length=node('ShaderNodeVectorMath')
+        length.operation='LENGTH'
+        link(attr.outputs['Vector'],length.inputs[0])
+        blend=node('ShaderNodeMixRGB')
+        link(length.outputs['Value'],blend.inputs[0])
+        link(normal,blend.inputs[1])
+        link(attr.outputs['Vector'],blend.inputs[2])
+        normal=blend.outputs[0]
+    link(normal,dot.inputs[0])
     dot.inputs[1].default_value = (.39,-.54,.745) if legacy_fabric else (0, -.38, .925)
     ramp = node('ShaderNodeMapRange')
     ramp.interpolation_type = 'SMOOTHSTEP'
@@ -86,7 +99,7 @@ def shade(mat, target, palette, hair):
     link(dot.outputs['Value'], ramp.inputs['Value'])
     ramp.inputs['From Min'].default_value = -.14 if face else -.08
     ramp.inputs['From Max'].default_value = .06 if face else .14
-    ramp.inputs['To Min'].default_value = .32 if face else .57
+    ramp.inputs['To Min'].default_value = .21 if face else .48
     ramp.inputs['To Max'].default_value = 0
     if legacy_fabric:
         ramp.inputs['From Min'].default_value=-.05
@@ -128,7 +141,7 @@ def shade(mat, target, palette, hair):
         amount=node('ShaderNodeMath')
         amount.operation='MULTIPLY'
         link(red.outputs[0],amount.inputs[0])
-        amount.inputs[1].default_value=.11
+        amount.inputs[1].default_value=.14
         hi=node('ShaderNodeMixRGB')
         hi.blend_type='SCREEN'
         link(amount.outputs[0],hi.inputs[0])
@@ -180,5 +193,5 @@ def protect_highlights(pixels,mask):
     peak=rgb.max(1)
     skin=np.clip((peak-.62)/.15,0,1)
     hair=np.clip((peak-.26)/.39,0,1)
-    amount=np.maximum(mask[1::4]*.05*skin,mask[2::4]*.105*hair)
+    amount=np.maximum(mask[1::4]*.05*skin,mask[2::4]*.065*hair)
     rgb*=1-amount[:,None]

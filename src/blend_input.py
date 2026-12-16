@@ -441,8 +441,9 @@ def pack_atlas(mesh, original, atlas, size, detail=False):
         factors=[]
         for mat in mesh.materials:
             name=mat.name.lower() if mat else ''
-            factors.append(1.55 if any(k in name for k in ('_eye_', '_fac_', '_brw_'))
-                           else 1.10 if '_har_' in name else 1.)
+            factors.append(2.05 if any(k in name for k in ('_eye', '_mouth', '_brw_', '_nose_'))
+                           else 1.72 if '_fac_' in name else 1.19 if '_har_' in name
+                           else 1.18 if '_glv_' in name else 1.)
         for face in bm.faces:
             factor=factors[face.material_index]
             if factor!=1.:

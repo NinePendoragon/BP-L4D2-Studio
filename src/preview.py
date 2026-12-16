@@ -1,10 +1,11 @@
-"""Orthographic check of the fitted bind pose and atlas. No game lighting."""
+"""Fitted bind pose and atlas, plus fixed-light offline checks for toon exports."""
 import bpy
 import numpy as np
 import sys
 from pathlib import Path
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from look import diffuse
 from portraits import framing, SIZES, incap_panel
 args = sys.argv[sys.argv.index("--")+1:]
 folder, target = (Path(p).resolve() for p in args[:2])
@@ -29,7 +30,7 @@ for kind in ['body','cutout','glass','ink']:
     if kind=='ink':
         tree=mat.node_tree
         tree.links.remove(em.inputs[0].links[0])
-        em.inputs[0].default_value=(.013,.012,.028,1)
+        em.inputs[0].default_value=(.047,.028,.065,1)
         mix=nodes.new('ShaderNodeMixShader')
         link(nodes.new('ShaderNodeNewGeometry').outputs['Backfacing'],mix.inputs[0])
         link(em.outputs[0],mix.inputs[1])
@@ -75,6 +76,63 @@ s.render.resolution_y=930
 s.render.resolution_percentage=100
 s.render.filepath=str(target.resolve())
 bpy.ops.render.render(write_still=True)
+
+
+def lighting():
+    """Two fixed lights on fitted corner normals. Do not light the HUD or pose sheets."""
+    corners=data['normals']
+    nodes_to_restore=[]
+    for mat in mesh.materials:
+        if mat.name=='ink':
+            continue
+        tree=mat.node_tree
+        emit=next(n for n in tree.nodes if n.type=='EMISSION')
+        color=emit.inputs[0]
+        base=color.links[0].from_socket
+        attr=tree.nodes.new('ShaderNodeVertexColor')
+        attr.layer_name='Response'
+        mix=tree.nodes.new('ShaderNodeMixRGB')
+        mix.blend_type='MULTIPLY'
+        mix.inputs[0].default_value=1
+        tree.links.new(base,mix.inputs[1])
+        tree.links.new(attr.outputs['Color'],mix.inputs[2])
+        tree.links.new(mix.outputs[0],color)
+        nodes_to_restore.append((tree,base,color))
+    layer=mesh.color_attributes.new(name='Response',type='FLOAT_COLOR',domain='CORNER')
+    eyes=data['xyz'][data['eye_vertices']]
+    focus=eyes.mean(0)
+    h=np.ptp(data['xyz'][:,2])
+    cam.ortho_scale=h*.285
+    ob.location=Vector((focus[0],-180,focus[2]))
+    s.render.resolution_x=s.render.resolution_y=512
+    s.render.film_transparent=False
+    for name,direction,ambient,power in [('day',(-.68,-.58,.45),(.37,.36,.35),.89),
+                                           ('night',(.86,-.26,.45),(.085,.14,.19),.68)]:
+        value=np.clip((corners@np.array(direction)+1)*.5,0,1)
+        response=diffuse(value) if 'classic' not in args and (folder/'portrait-source.tga').exists() else value[...,None]**2
+        rgb=ambient+power*response
+        rgba=np.column_stack([rgb.reshape(-1,3),np.ones(value.size)]).astype('f')
+        layer.data.foreach_set('color',rgba.ravel())
+        mesh.update()
+        s.render.filepath=str(target.parent/('lighting-'+name+'.png'))
+        bpy.ops.render.render(write_still=True)
+    # Inspect the actual exported VTA offsets. Never add them to pose variants.
+    if 'open' in data and 'smile' in data:
+        for key in ('open','smile'):
+            mesh.vertices.foreach_set('co',(data['xyz']+data[key]).astype('f').ravel())
+            mesh.update()
+            s.render.filepath=str(target.parent/('expression-'+key+'.png'))
+            bpy.ops.render.render(write_still=True)
+        mesh.vertices.foreach_set('co',data['xyz'].astype('f').ravel())
+        mesh.update()
+    for tree,base,color in nodes_to_restore:
+        tree.links.new(base,color)
+    mesh.color_attributes.remove(layer)
+    s.render.film_transparent=True
+
+
+if 'normals' in data and len(data['eye_vertices']) and ('detail' in args or 'lighting' in args):
+    lighting()
 
 
 def backdrop():

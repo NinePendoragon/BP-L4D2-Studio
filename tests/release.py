@@ -22,7 +22,7 @@ FILES=[
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
     'voice/packages.lock.json','voice/scenes.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc17.nut','src/scenes_rc17.nut',
 ]
-MODULES='actions arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack garments motion palette portraits preview source stock worker'
+MODULES='actions arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack look garments motion palette portraits preview source stock worker'
 
 
 def scan_bytes(name,data):

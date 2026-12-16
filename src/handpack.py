@@ -303,7 +303,7 @@ def fixed_pack(out,slot,asset,data):
             path.write_bytes(value)
             files[name]=path
         add('addoninfo.txt',('"AddonInfo"\n{\n "addonSteamAppID" "550"\n'
-            f' "addonTitle" "BP Hands Fixed {slot:02}"\n "addonVersion" "27"\n'
+            f' "addonTitle" "BP Hands Fixed {slot:02}"\n "addonVersion" "28"\n'
             ' "addonContent_Survivor" "1"\n "addonContent_Sound" "1"\n}\n').encode('ascii'))
         for role in arms.ROLES:
             key=arms.model_name(role)
@@ -357,7 +357,7 @@ def build(game,roster,sources,out,player=None,fixed=False,panels=None,client=Non
                     stock_files.update(stock.read_files(game,[texture],loc))
                     add(texture,panel_texture([stock_files[texture]]+[panels[n][kind] for n in numbers],kind=='incap'))
                     add(key+'.vmt',panel_material(stem,j,len(numbers)))
-        add('addoninfo.txt',b'"AddonInfo"\n{\n "addonSteamAppID" "550"\n "addonTitle" "BP Sync RC27"\n "addonVersion" "27"\n "addonContent_Survivor" "1"\n "addonContent_Sound" "1"\n}\n')
+        add('addoninfo.txt',b'"AddonInfo"\n{\n "addonSteamAppID" "550"\n "addonTitle" "BP Sync RC28"\n "addonVersion" "28"\n "addonContent_Survivor" "1"\n "addonContent_Sound" "1"\n}\n')
         for n in numbers:
             add(f'materials/{MAT}bp{n:02}.vmt',material(f'models/bpl4d2/{rows[n]}/atlas',[frame[n]],False,encoded))
         for role,prefix in paths.items():

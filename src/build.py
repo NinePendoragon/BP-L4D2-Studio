@@ -18,12 +18,13 @@ import numpy as np
 import actions
 import arms
 import motion
+import look
 import portraits
 from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, exposed_shoulders
 from audio import build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.27'
+VERSION='1.0.0-rc.28'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -168,11 +169,22 @@ def materials(folder, addon, slot, kinds):
     raw=(textures/'atlas.vtf').read_bytes()
     if raw[:4]!=b'VTF\0' or raw[56]<2:
         raise ValueError('VTF 贴图或 mipmap 生成失败')
+    warp=''
+    if (folder/'portrait-source.tga').exists():
+        (folder/'shade.tga').write_bytes(look.warp_tga())
+        (folder/'shade.txt').write_text('nomip 1\nnolod 1\nnocompress 1\nclamps 1\nclampt 1\n',encoding='ascii')
+        run(folder,[BIN/'vtex.exe','-nopause','-nop4','-game',folder/'game',
+                    '-outdir',textures,folder/'shade.tga'],'shade')
+        (textures/'shade.pwl.vtf').unlink(missing_ok=True)
+        lut=(textures/'shade.vtf').read_bytes()
+        if lut[:4]!=b'VTF\0' or struct.unpack_from('<HH',lut,16)!=(256,16):
+            raise ValueError('卡通光照贴图生成失败')
+        warp=f' "$lightwarptexture" "models/bpl4d2/{slot}/shade"\n'
     if 'ink' in kinds:
         # A tiny opaque swatch avoids sampling the colour atlas on the
         # inverted head shell. Default backface culling is essential.
         header=struct.pack('<BBB5xHHHHBB',0,0,2,0,0,16,16,24,32)
-        (folder/'ink.tga').write_bytes(header+bytes((47,29,30))*256)
+        (folder/'ink.tga').write_bytes(header+bytes((72,47,61))*256)
         (folder/'ink.txt').write_text('nomip 1\nnolod 1\nnocompress 1\n',encoding='ascii')
         run(folder,[BIN/'vtex.exe','-nopause','-nop4','-game',folder/'game',
                     '-outdir',textures,folder/'ink.tga'],'ink')
@@ -188,7 +200,7 @@ def materials(folder, addon, slot, kinds):
         extra={'body':'','cutout':' "$alphatest" "1"\n "$alphatestreference" "0.42"\n "$nocull" "1"\n',
                'glass':' "$translucent" "1"\n "$nocull" "1"\n'}[kind]
         vmt=('"VertexLitGeneric"\n{\n'+f' "$basetexture" "models/bpl4d2/{slot}/atlas"\n'
-             ' "$halflambert" "1"\n'+extra+'}\n')
+             ' "$halflambert" "1"\n'+warp+extra+'}\n')
         (textures/(kind+'.vmt')).write_text(vmt,encoding='ascii')
     return dict(size=struct.unpack_from('<HH',raw,16),mips=raw[56],materials=kinds,
                 atlas_bytes=len(raw),texture_format={13:'DXT1',15:'DXT5'}.get(struct.unpack_from('<I',raw,52)[0],'other'))
@@ -200,14 +212,17 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
     game.mkdir()
     shutil.copyfile(GAME/'left4dead2/gameinfo.txt',game/'gameinfo.txt')
     kinds=set()
+    plans=[]
+    path='models/survivors/survivor_'+ROLES[role]+'.mdl'
+    reference=read_files(GAME,[path])[path]
     for level in range(3):
         with np.load(folder/f'mesh{level}.npz') as archive:
             data=dict(archive)
+        look.clean(data)
         if level==0:
             # A sparse LOD can lose a small skin patch. Keep the same fit at all distances.
             exposed=exposed_shoulders(data)
         fitted=fit(data,bones,adjust_clothing,exposed=exposed)
-        kinds.update(write_mesh(folder/f'model{level}.smd',data,bones,*fitted))
         if level==0:
             src=dict(zip(data['names'],data['joints']))
             dst={key:bones[value][3][:3,3] for key,value in humanoid().items() if key in src}
@@ -218,20 +233,32 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
             progress(41,'检查跨步、下蹲、救援、前伸和屈肘抬膝时的衣物交叉')
             variants,report=motion.evaluate(data,bones,fitted)
             (folder/'motion.json').write_text(json.dumps(report),encoding='utf8')
+        motions={}
+        if 'controls' in data:
+            fitted=look.secondary(data,bones,fitted,level,plans)
+            if level==0:
+                motions=look.write_face(folder,reference,data,fitted,plans)
+        kinds.update(write_mesh(folder/f'model{level}.smd',data,bones,*fitted))
+        if level==0:
+            face_keys=list(motions)
             np.savez(folder/'preview.npz',xyz=variants.pop('bind'),**variants,faces=data['faces'],uv=data['uv'],
-                     slots=data['slots'],eye_vertices=data['eye_vertices'])
+                     normals=fitted[1],slots=data['slots'],eye_vertices=data['eye_vertices'],**motions)
     progress(48,'使用 L4D2 官方工具编译模型和碰撞')
     if character:
         from rigs import align_attachments, declare_sequences, sequence_labels
-        path='models/survivors/survivor_'+ROLES[role]+'.mdl'
-        reference=read_files(GAME,[path])[path]
         if role in ('Francis','Louis'):
             shared=read_files(GAME,['models/survivors/'+kind+'_biker.mdl' for kind in ('anim','gestures')])
             declare_sequences(folder/'survivor.qc',reference,shared.values())
     run(folder,[BIN/'studiomdl.exe','-game',game,'-nop4','survivor.qc'],'compile')
+    model=game/'models/survivors'/((character or 'survivor_'+ROLES[role])+'.mdl')
+    compiled=model.read_bytes()
+    if 'controls' in data:
+        if struct.unpack_from('<I',compiled,276)[0]!=len(face_keys):
+            raise ValueError('口型规则未正确编译')
+        if face_keys and struct.unpack_from('<I',compiled,268)!=struct.unpack_from('<I',reference,268):
+            raise ValueError('表情控制器数与对应角色不匹配')
     if character:
-        model=game/'models/survivors'/(character+'.mdl')
-        aligned=align_attachments(model.read_bytes(),reference)
+        aligned=align_attachments(compiled,reference)
         if sequence_labels(aligned)[1:]!=sequence_labels(reference)[1:]:
             raise ValueError('角色动作索引不一致 '+role)
         model.write_bytes(aligned)
@@ -393,7 +420,8 @@ def build_model(args,stage,out):
             progress(60,'手臂未生成，继续制作独立模型')
     progress(65,'生成角色与头像预览' if args.icons else '生成角色预览')
     blender(stage,'preview',out/'preview.png','icons' if args.icons or (character and first_person) else 'model',*(['arms'] if first_person else []),
-            *(['detail'] if first_person and first_person['high_detail'] else []))
+            *(['detail'] if first_person and first_person['high_detail'] else []),
+            *(['lighting'] if args.style=='toon' else []))
     progress(72,'转换材质并验证角色资源')
     meta['model']=stage_model(stage,args.role,kinds,args.icons,first_person,character)
     meta['audio']=None
