@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 import json
 import re
+import os
 import shutil
 import tempfile
 import zipfile
@@ -44,9 +45,17 @@ def create(packs,value,voice,notify,out):
             if p.stat().st_size>256*1024**2:
                 raise ValueError('角色包超过 256 MiB')
             inputs.append(Path(shutil.copyfile(p,models/f'input-{i}.vpk')))
+        for item,original in zip(inputs,packs):
+            key=fastdl.read_pack(item)[0][-2:]
+            rigs=original.with_name('BP-Rigs-'+key+'.zip')
+            if rigs.exists():shutil.copyfile(rigs,models/rigs.name)
         roles=fastdl.stage(inputs,tmp/'check',voice,notify)
+        parts=[]
         for p,original in zip(inputs,packs):
             slot,title,*_=fastdl.read_pack(p)
+            part=original.with_name('BP-Hands-'+slot[-2:]+'.zip')
+            if part.is_file():
+                parts.append(part)
             prefix='BP-'+slot[-2:]+'-'
             # Keep portable English labels when provided. A renamed input may
             # have a misleading number, so always derive it from the roster.
@@ -55,7 +64,7 @@ def create(packs,value,voice,notify,out):
                 label=title
             p.rename(models/(prefix+label+'.vpk'))
         for folder,files in [
-            ('src','fastdl.py stock.py delivery.py worker.py actions.py sync_server.py mapspawn_addon.nut director_base_addon.nut audio_rc17.nut scenes_rc17.nut roster_rc17.nut'),
+            ('src','rigs.py fastdl.py stock.py delivery.py worker.py actions.py sync_server.py mapspawn_addon.nut director_base_addon.nut audio_rc17.nut scenes_rc17.nut roster_rc17.nut'),
             ('voice','fire-skills.json pickup-lines.json scenes.json feedback.json'),
             ('fastdl','bp_view.smx view.nut')]:
             (base/folder).mkdir()
@@ -78,6 +87,15 @@ def create(packs,value,voice,notify,out):
         summary=dict(mode='sync',roles=roles,bytes=size)
         (result/'manifest.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf8')
         guide=(ROOT/'sync/host.txt').read_text(encoding='utf8').replace('{game}',f'{ip}:{game}').replace('{port}',str(sync))
+        if parts:
+            notify('合成单 VPK，校验手臂和状态头像')
+            import handpack
+            handpack.assemble(Path(os.environ['L4D2_ROOT']),result,tmp/'combined',parts,client=tmp/'check',online=True)
+            (tmp/'combined/BP-Hands.data').rename(base/'BP-Hands.data')
+            (tmp/'combined/bp-sync.vpk').rename(result/'bp-sync.vpk')
+            summary['hands']=len(parts)
+            guide+='\n本机可直接安装 bp-sync.vpk。朋友使用新版 BP-Players.zip 自动合成，勿转发含本机游戏数据的 VPK。\n'
+            (result/'manifest.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf8')
         (result/'部署步骤.txt').write_text(guide,encoding='utf-8-sig')
         result.rename(dest)
     return dest

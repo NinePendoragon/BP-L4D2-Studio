@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import zlib
+import zipfile
 
 import delivery
 import fastdl
@@ -21,7 +22,8 @@ from stock import single_entries
 
 ROOT=Path(__file__).resolve().parents[1]
 TARGETS=('addons/bp-studio-fastdl.vpk','addons/sourcemod/plugins/bp_fastdl.smx',
-         'addons/sourcemod/configs/bp_view.txt')
+         'addons/sourcemod/configs/bp_view.txt','addons/sourcemod/configs/bp_rigs.txt',
+         'addons/sourcemod/configs/bp_hands.txt')
 LIMIT=1900*1024**2
 
 
@@ -100,14 +102,26 @@ def build(root,temp,voice):
     blobs=root/'blobs'
     blobs.mkdir(exist_ok=True)
     parts=[]
+    recipe=root/'BP-Hands.data'
+    version=1
+    checksum=digest(temp/'client.vpk')
+    if recipe.is_file():
+        version=2
+        del files['addoninfo.txt']
+        with zipfile.ZipFile(recipe) as z:
+            if json.loads(z.read('assets.json'))!={k:digest(v) for k,v in files.items()}:
+                raise ValueError('角色已变化，请重新生成配套的手臂、头像与动作组件。原分发保持不变。')
+            checksum=z.read('sha256.txt').decode().strip()
+            fastdl.put(server,TARGETS[4],z.read('bp_hands.txt'))
+        shutil.copyfile(recipe,temp/'header')
     for p in [temp/'header']+[files[k] for k in sorted(files)]:
         code=digest(p)
         target=blobs/code
         if target.is_symlink() or not target.exists() or digest(target)!=code:
             p.replace(target)
         parts.append([code,target.stat().st_size])
-    manifest=dict(format=1,roles=[f"{r['number']:02}  {r['name']}" for r in roles],
-                  sha256=digest(temp/'client.vpk'),parts=parts)
+    manifest=dict(format=version,roles=[f"{r['number']:02}  {r['name']}" for r in roles],
+                  sha256=checksum,parts=parts)
     raw=json.dumps(manifest,ensure_ascii=False,separators=(',',':')).encode()
     if len(parts)>8192 or len(raw)>1000000:
         raise ValueError('分发清单过大')

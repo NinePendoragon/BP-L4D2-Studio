@@ -3,7 +3,7 @@ import struct
 import zlib
 
 
-def entries(vpk, wanted):
+def entries(vpk, wanted, locations=None):
     tree=vpk.read_bytes()
     sig,ver,size=struct.unpack_from('<III',tree)
     if sig!=0x55aa1234 or ver not in (1,2):
@@ -34,18 +34,28 @@ def entries(vpk, wanted):
                                 data+=stream.read(length)
                     if term!=65535 or len(data)!=pre+length or zlib.crc32(data)!=crc:
                         raise ValueError('游戏包数据校验失败 '+key.decode())
+                    if locations is not None:
+                        blocks=[]
+                        if pre:
+                            blocks.append((vpk,cursor,pre))
+                        if length:
+                            if archive==32767:
+                                blocks.append((vpk,data_start+start,length))
+                            else:
+                                blocks.append((vpk.with_name(f'pak01_{archive:03d}.vpk'),start,length))
+                        locations[wanted[key]]=blocks
                     yield key,data
                 cursor+=pre
 
 
-def read_files(game, paths):
+def read_files(game, paths, locations=None):
     wanted={name.lower().encode('ascii'):name for name in paths}
     found={}
     for layer in ('update','left4dead2_dlc3','left4dead2_dlc2','left4dead2_dlc1','left4dead2'):
         vpk=game/layer/'pak01_dir.vpk'
         if not vpk.is_file():
             continue
-        for key,data in entries(vpk,wanted):
+        for key,data in entries(vpk,wanted,locations):
             found[wanted.pop(key)]=data
             if not wanted:
                 return found

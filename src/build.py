@@ -23,7 +23,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, expose
 from audio import build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.23'
+VERSION='1.0.0-rc.27'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -221,7 +221,20 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
             np.savez(folder/'preview.npz',xyz=variants.pop('bind'),**variants,faces=data['faces'],uv=data['uv'],
                      slots=data['slots'],eye_vertices=data['eye_vertices'])
     progress(48,'使用 L4D2 官方工具编译模型和碰撞')
+    if character:
+        from rigs import align_attachments, declare_sequences, sequence_labels
+        path='models/survivors/survivor_'+ROLES[role]+'.mdl'
+        reference=read_files(GAME,[path])[path]
+        if role in ('Francis','Louis'):
+            shared=read_files(GAME,['models/survivors/'+kind+'_biker.mdl' for kind in ('anim','gestures')])
+            declare_sequences(folder/'survivor.qc',reference,shared.values())
     run(folder,[BIN/'studiomdl.exe','-game',game,'-nop4','survivor.qc'],'compile')
+    if character:
+        model=game/'models/survivors'/(character+'.mdl')
+        aligned=align_attachments(model.read_bytes(),reference)
+        if sequence_labels(aligned)[1:]!=sequence_labels(reference)[1:]:
+            raise ValueError('角色动作索引不一致 '+role)
+        model.write_bytes(aligned)
     return sorted(kinds)
 
 
@@ -283,7 +296,7 @@ def stage_model(folder,role,kinds,icons=True,first_person=None,character=None):
         raise ValueError("编译模型或 LOD 校验失败")
     if (models/(prefix+'.dx90.vtx')).read_bytes()[16:20]!=mdl[8:12] or (models/(prefix+'.phy')).read_bytes()[12:16]!=mdl[8:12]:
         raise ValueError('模型与网格、碰撞文件的版本不一致')
-    if first_person:
+    if first_person and not character:
         arms.include(folder,addon,first_person)
         kinds=sorted(set(kinds).union(first_person['materials']))
     info=materials(folder,addon,character or slot,kinds)
@@ -312,7 +325,7 @@ def build(args):
             raise ValueError('独立角色需要填写角色名')
         if args.keep_original and args.voice!='off':
             raise ValueError('独立角色支持动作语音或仅模型，不能替换共用的原版反应语音')
-        args.arms=args.icons=args.friendly_fire=False
+        args.icons=args.friendly_fire=False
     outroot=ROOT/'output'
     outroot.mkdir(exist_ok=True)
     (ROOT/'work').mkdir(exist_ok=True)
@@ -329,7 +342,7 @@ def build(args):
         (out/'report.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf8')
         out.rename(dest)
     progress(100,str(dest))
-    return 2 if 'audio_error' in meta or 'server_error' in meta else 0
+    return 2 if any(k in meta for k in ('audio_error','server_error','hands_error')) else 0
 
 
 def build_model(args,stage,out):
@@ -370,10 +383,16 @@ def build_model(args,stage,out):
     first_person=None
     if args.arms:
         progress(58,'适配第一人称手臂和手指')
-        first_person=arms.compile_arms(GAME,stage,args.role,BIN/'studiomdl.exe',run,
-                                       high=meta['quality']=='high')
+        try:
+            first_person=arms.compile_arms(GAME,stage,args.role,BIN/'studiomdl.exe',run,
+                                           high=meta['quality']=='high')
+        except Exception as exc:
+            if not character:
+                raise
+            meta['hands_error']=str(exc)
+            progress(60,'手臂未生成，继续制作独立模型')
     progress(65,'生成角色与头像预览' if args.icons else '生成角色预览')
-    blender(stage,'preview',out/'preview.png','icons' if args.icons else 'model',*(['arms'] if first_person else []),
+    blender(stage,'preview',out/'preview.png','icons' if args.icons or (character and first_person) else 'model',*(['arms'] if first_person else []),
             *(['detail'] if first_person and first_person['high_detail'] else []))
     progress(72,'转换材质并验证角色资源')
     meta['model']=stage_model(stage,args.role,kinds,args.icons,first_person,character)
@@ -403,6 +422,16 @@ def build_model(args,stage,out):
     package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)
     meta['model']['vpk_bytes']=output.stat().st_size
     if character:
+        if first_person:
+            try:
+                import handpack
+                handpack.render_panels(stage,GAME,BIN,run)
+                meta['hands_part']=handpack.write_part(output,stage/'game'/first_person['path'],out)
+            except Exception as exc:
+                meta['hands_error']=str(exc)
+                print('独立手臂失败，已保留角色包。'+str(exc),flush=True)
+        import rigs
+        meta['rigs_part']=rigs.compile_set(output,stage,args.role,args.clothing,out)
         meta['character_model']=f'models/survivors/{character}.mdl'
         meta['server']=dict(path=output.name,shared=True,bytes=output.stat().st_size,
                             sha256=hashlib.sha256(output.read_bytes()).hexdigest())

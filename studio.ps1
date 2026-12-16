@@ -65,11 +65,16 @@ $CharacterNumber.Add_SelectionChanged({
     $RoleLabel.Content = if ($custom) { '动作骨架' } else { '替换幸存者' }
     if ($custom -and !$script:stockOptions) {
         $script:stockOptions = @($Arms.IsChecked,$Icons.IsChecked,$Actions.IsChecked,$FriendlyFire.IsChecked)
-        $Arms.IsChecked = $Icons.IsChecked = $FriendlyFire.IsChecked = $false
+        $Arms.IsChecked = $true
+        $Icons.IsChecked = $FriendlyFire.IsChecked = $false
         $Actions.IsChecked = $true
         $Actions.Content = '动作语音随所选音色启用'
-        $Actions.ToolTip = '独立角色保留原版对白、反应、手臂和头像。可选仅生成模型包。'
+        $Actions.ToolTip = '联机选角会过滤所选角色的原版人声，保留 BP 语音和游戏音效。'
+        $Arms.Content = '第一人称手臂和状态头像'
+        $Arms.ToolTip = '勾选后生成配套 ZIP。放在编号 VPK 旁，生成 BP Sync 时一起制作。'
     } elseif (!$custom -and $script:stockOptions) {
+        $Arms.Content = '第一人称手臂与袖口'
+        $Arms.ToolTip = $null
         $Arms.IsChecked = $script:stockOptions[0]
         $Icons.IsChecked = $script:stockOptions[1]
         $Actions.IsChecked = $script:stockOptions[2]
@@ -78,7 +83,8 @@ $CharacterNumber.Add_SelectionChanged({
         $Actions.Content = '静音原版对白，启用动作语音'
         $Actions.ToolTip = $script:actionTip
     }
-    $Icons.IsEnabled = $Arms.IsEnabled = !$custom
+    $Icons.IsEnabled = !$custom
+    $Arms.IsEnabled = $true
     $Actions.IsEnabled = $FriendlyFire.IsEnabled = !$custom -and $Voice.SelectedIndex -ne 1
     Update-VoiceNote
     Update-QualityNote
@@ -294,8 +300,9 @@ $timer.Interval = [TimeSpan]::FromMilliseconds(300)
 function Toggle-Controls([bool]$enabled) {
     $RunButton.IsEnabled = $enabled -and [bool]$Blend.ToolTip
     $VoiceGain.IsEnabled = $enabled -and $Voice.SelectedIndex -ne 1
-    $Icons.IsEnabled = $Arms.IsEnabled = $enabled -and $CharacterNumber.SelectedIndex -eq 0
-    $Actions.IsEnabled = $FriendlyFire.IsEnabled = $VoiceGain.IsEnabled -and $Arms.IsEnabled
+    $Arms.IsEnabled = $enabled
+    $Icons.IsEnabled = $enabled -and $CharacterNumber.SelectedIndex -eq 0
+    $Actions.IsEnabled = $FriendlyFire.IsEnabled = $VoiceGain.IsEnabled -and $Icons.IsEnabled
     foreach ($control in $Browse,$FastDLButton,$Voice,$Survivor,$Quality,$Shading,$CharacterName,$CharacterNumber,$UseEnglishName,$EnglishName,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
 }
 function Show-Result([string]$path) {
@@ -348,6 +355,8 @@ function Show-Result([string]$path) {
     if ($report.audio.action_warning) { $Status.Text = "已生成 $filename。$($report.audio.action_warning)" }
     if ($report.number) {
         $Status.Text = "已生成 $filename · 两端安装后输入 !bp $($report.number)"
+        if ($report.hands_part) { $Status.Text += " · 含独立手臂组件" }
+        if ($report.hands_error) { $Status.Text += " · 手臂未生成，$($report.hands_error)" }
         if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
         elseif ($report.audio.action_warning) { $Status.Text += "。$($report.audio.action_warning)" }
     } elseif ($report.server) { $Status.Text += "。专服包在 server 目录，文件名为 $([IO.Path]::GetFileName($report.server.path))" }

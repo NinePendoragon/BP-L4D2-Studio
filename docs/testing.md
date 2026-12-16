@@ -1,4 +1,4 @@
-# RC23 开发与测试
+# RC27 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -94,7 +94,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
 2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
 3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
-4. 协议兼容性仍需实机验证。RC23 脚本沿用 RC17 命名空间，日志版本是预期行为。
+4. 协议兼容性仍需实机验证。RC27 脚本沿用 RC17 命名空间，日志版本是预期行为。
 
 ## 打包
 
@@ -126,3 +126,10 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 在隔离的 Linux 测试目录创建 left4dead2/addons/sourcemod/plugins，将生成的 BP 放在 left4dead2 同级。按部署说明生成清单。只在回环地址测试下载时可在 BP 目录用 Python 导入 src/sync_server.py 并传入 Service(ROOT,("127.0.0.1",port))，在玩家资料的测试副本同步替换 IP。禁止将私钥放入玩家包。确认除 manifest 和清单内哈希外的路径无法下载。
 
 检查首次、重复和中断重试、签名不符、缓存损坏、重复编号、旧包改名、同名用户文件保护、原版进入和上一版回退。真实联机另需验证 Steam 连接、换图、三人不同视角、音效与其他换模插件。
+
+### RC24 同房选角命令回归
+
+1. 在服主控制台运行 `bp_fastdl_status`，检查当前地图、真人数及 `sm_bp=1 sm_bpsync=1`。记录计数。部署 BP Sync 时应确认 `BP/fastdl/bp_view.smx` 和 `left4dead2/addons/sourcemod/plugins/bp_fastdl.smx` 内容一致。
+2. 玩家未开启显示时依次单独测试 `!bp`、`/bp`、`！bp`、控制台 `sm_bp` 和 `sm_bpstudio`。每次输入后关闭菜单，再测试下一项。每次 `lists` 只增加 1。其他消息如 `!bptest`、`!bpsyncx`、正文中带 `!bp` 不应触发。使用全角叹号可测试补处理路径。
+3. 确认选角前需要主动启用显示。测试 `!bpsync on`、按编号和名字选择、翻页、恢复原版及 `!bpsync off`。重复姓名使用编号。观察队友视角，确认关闭显示者不受影响。断线后重用槽位的玩家不能继承未处理的请求。
+4. 服主用 `bp_show <userid>` 向单个在线玩家展示名单，不能替其开启。错误编号和机器人应被拒绝。已有其他菜单时应保留原菜单，名单仍发到聊天和控制台。

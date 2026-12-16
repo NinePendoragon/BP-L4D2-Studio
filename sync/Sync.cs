@@ -82,7 +82,7 @@ namespace BP {
                     throw new InvalidDataException("清单签名与本服不符。请向服主确认服务器资料。");
             }
             var data=new JavaScriptSerializer().Deserialize<Manifest>(Encoding.UTF8.GetString(raw));
-            if(data.format!=1 || data.roles.Length<1 || data.roles.Length>32 || data.parts.Length<3 ||
+            if((data.format!=1 && data.format!=2) || data.roles.Length<1 || data.roles.Length>32 || data.parts.Length<3 ||
                data.parts.Length>8192 || !Code(data.sha256)) throw new InvalidDataException("不支持的清单。");
             long total=0;
             foreach(var part in data.parts) {
@@ -110,7 +110,8 @@ namespace BP {
         const string Asset=@"\A(?:"+Model+@"|materials/models/bpl4d2/bp[a-z2-7]{9}/[a-z0-9_]+\.(?:vmt|vtf)|sound/bpstudio/fastdl/[a-f0-9]{24}\.wav|sound/sound\.cache|addoninfo\.txt)\z";
         static readonly Regex Allowed=new Regex(Asset);
         static readonly Regex Old=new Regex(@"^models/survivors/bp(?:studio_\d\d|[a-z2-7]{9})\.mdl$|^scripts/vscripts/bpstudio/");
-        public static bool Check(string file,bool strict) {
+        static readonly Regex Cosmetics=new Regex(@"\A(?:models/weapons/arms/v_arms_(?:zoey|bill|francis|louis|(?:gambler|coach|mechanic|producer)_new)\.(?:mdl|vvd|dx90\.vtx)|materials/models/bp_hands/(?:bp\d\d|base_(?:zoey|bill|francis|louis|nick|coach|ellis|rochelle))\.vmt|materials/vgui/s_panel_(?:teenangst|namvet|biker|manager|gambler|coach|mechanic|producer)(?:_incap)?\.vmt|materials/vgui/s_panel_(?:teenangst|namvet|biker|manager|gambler|coach|mechanic|producer)(?:_incap)?\.vtf)\z");
+        public static bool Check(string file,bool strict,bool combined=false) {
             using(var b=new BinaryReader(File.OpenRead(file))) {
                 if(b.ReadUInt32()!=0x55aa1234) throw new InvalidDataException();
                 uint version=b.ReadUInt32(),size=b.ReadUInt32();
@@ -123,12 +124,12 @@ namespace BP {
                 string ext,dir,stem;
                 while((ext=Word(b))!="") while((dir=Word(b))!="") while((stem=Word(b))!="") {
                     string key=((dir==" "?"":dir+"/")+stem+"."+ext).Replace('\\','/').ToLowerInvariant();
-                    if(!strict && Old.IsMatch(key)) return true;
+                    if(!strict && (Old.IsMatch(key) || key.StartsWith("materials/models/bp_hands/") || key.StartsWith("models/weapons/arms/v_arms_"))) return true;
                     b.ReadUInt32();
                     int pre=b.ReadUInt16(),archive=b.ReadUInt16();
                     long offset=b.ReadUInt32(),len=b.ReadUInt32();
                     if(b.ReadUInt16()!=65535 || b.BaseStream.Position+pre>start) throw new InvalidDataException();
-                    if(strict && (!Allowed.IsMatch(key) || !names.Add(key) || pre!=0 || archive!=32767 ||
+                    if(strict && ((!Allowed.IsMatch(key) && !(combined && Cosmetics.IsMatch(key))) || !names.Add(key) || pre!=0 || archive!=32767 ||
                        start+offset+len>b.BaseStream.Length)) throw new InvalidDataException("玩家包含有不支持的文件，已取消安装。");
                     if(key.EndsWith(".mdl")) model=true;
                     b.BaseStream.Position+=pre;
@@ -259,12 +260,15 @@ namespace BP {
             if(before!=List.sha256) {
                 string tmp=target+"."+Guid.NewGuid().ToString("N")+".part";
                 try {
-                    using(var output=File.Create(tmp)) foreach(var part in List.parts) {
+                    if(List.format==2) {
+                        var ids=new HashSet<string>(List.parts.Skip(1).Select(p=>(string)p[0]));
+                        Hands.Compose(Path.GetDirectoryName(game),Path.Combine(Cache,(string)List.parts[0][0]),tmp,Cache,ids,token);
+                    } else using(var output=File.Create(tmp)) foreach(var part in List.parts) {
                         token.ThrowIfCancellationRequested();
                         using(var input=File.OpenRead(Path.Combine(Cache,(string)part[0]))) input.CopyTo(output);
                     }
                     if(Keys.Hash(tmp)!=List.sha256) throw new IOException("合并校验失败，原有资源保持不变。");
-                    Pak.Check(tmp,true);
+                    Pak.Check(tmp,true,List.format==2);
                     token.ThrowIfCancellationRequested();
                     Closed();
                     if(before!="" && Keys.Hash(target)!=before) throw new IOException("游戏文件已变化，请重试。");

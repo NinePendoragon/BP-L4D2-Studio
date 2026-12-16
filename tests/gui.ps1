@@ -54,11 +54,11 @@ try {
         if ($EnglishRow.IsVisible -or $CharacterName.Text -ne 'BP 09') {throw 'English override changed game name'}
         $CharacterName.Text='BP 10'
         if ($EnglishName.Text) {throw 'New character inherited an old English filename'}
-        if ($Icons.IsChecked -or $Arms.IsChecked -or $FriendlyFire.IsEnabled -or $Actions.IsEnabled -or !$Actions.IsChecked) {throw 'Independent mode shares stock assets'}
+        if ($Icons.IsChecked -or !$Arms.IsChecked -or $FriendlyFire.IsEnabled -or $Actions.IsEnabled -or !$Actions.IsChecked) {throw 'Independent mode shares stock assets'}
         Toggle-Controls $false
         Toggle-Controls $true
         $CharacterNumber.SelectedIndex=32
-        if ($Icons.IsEnabled -or $Arms.IsEnabled -or !$CharacterName.IsEnabled) {throw 'Mode changed during build'}
+        if ($Icons.IsEnabled -or !$Arms.IsEnabled -or !$CharacterName.IsEnabled) {throw 'Mode changed during build'}
         $CharacterNumber.SelectedIndex=0
         $CharacterName.Clear()
         if (!$Icons.IsChecked -or !$Icons.IsEnabled -or $Arms.IsChecked -ne $true) {throw 'Replacement options lost'}

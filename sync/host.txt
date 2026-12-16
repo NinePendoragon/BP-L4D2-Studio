@@ -2,7 +2,7 @@ BP Sync　给 Linux 服主
 游戏地址　{game}　　　同步端口　TCP {port}
 
 第一次安装
-1. 保存本次输出。只发 BP-Players.zip 给朋友。BP 文件夹含签名私钥和角色原包，严禁发给玩家或放进网站。以后加角色不用重新生成套件。
+1. 保存本次输出。给朋友发 BP-Players.zip。新版助手会自动合成单个 VPK。BP 文件夹含签名私钥和角色原包，严禁发给玩家或放进网站。以后加角色不用重新生成套件。
 2. 游戏专服需已安装 MetaMod:Source、SourceMod 1.12、SDKTools 和 SafeProxy 1.2.0。Linux 还需 Python 3.9+ 与 openssl。先备份、停游戏服，移走旧 BP 编号包，去掉之前只为 BP 配的 exec bp_fastdl.cfg。保留其他 MOD。
 3. 用游戏服账号上传 BP 整个目录，和 left4dead2 文件夹并排。在这两个文件夹的上级目录运行
    cd BP
@@ -10,6 +10,8 @@ BP Sync　给 Linux 服主
    sh bp_reload
    sh serve.sh
 4. 最后一行是前台同步服务，保持运行。在防火墙和云安全组只向需要的玩家允许 TCP {port}。另开终端启动游戏服。开图后在专服控制台运行 bp_fastdl_status，确认角色数量和 default=stock。让朋友用助手检查名单。
+
+玩家在进图后发 !bp 应能查看名单。RC27 选角插件也支持玩家控制台 sm_bpstudio。若无响应，在专服用 bp_fastdl_status 核对地图、真人数和输入前后的 say、clientcmd、command、fallback、lists 计数。服主可用 status 查当前 userid，运行 bp_show 12（12 换成目标 userid）单独发送名单。该操作不会开启显示。
 
 后台常驻（可选，使用支持用户服务的 systemd）
 在 BP 目录内结束前台测试后运行以下命令。家目录中的 BP 路径须指向当前文件夹，已有其他同名目录请勿覆盖。
@@ -23,3 +25,5 @@ BP Sync　给 Linux 服主
 切勿换掉 private.pem 和 public.txt。重新生成整套会更换密钥，需重新发玩家 ZIP。
 HTTP 仅用于可共享的角色资源，签名校验不提供保密。仅在可信朋友服使用。备份和密钥不要公开。请只分发有权分享的资源。不要将未经信任的模型放入本服。
 扩展下载 https://github.com/Mikusch/safeproxy/releases/tag/1.2.0
+
+RC27 使用动作和手臂组件的服，换角色请在工坊重做分发，更新 BP/models 下同号 VPK 和 BP-Rigs-NN.zip 及 BP/BP-Hands.data。保留本服原有密钥、配置和玩家资料。旧版助手需更新程序。

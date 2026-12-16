@@ -100,8 +100,10 @@ def prepare_view(addon,sm,roster,mode,link):
     if not cut or '.SetModel(' in common:
         raise ValueError('无法分离原版换模脚本，请检查工坊版本')
     script.write_bytes(common.encode('utf8')+(HERE/'view.nut').read_bytes())
+    rigs=[f"{r['number']}\t{r['model']}\t{j}\t{tag}\n" for r in roster for j,tag in enumerate(r.get('rigs',[]))]
     rows=[mode,link]+[f"{r['number']}\t{r['model']}\t{r['name']}" for r in roster]
     (sm/'configs').mkdir(exist_ok=True,parents=True)
+    (sm/'configs/bp_rigs.txt').write_bytes(''.join(rigs).encode('ascii'))
     (sm/'configs/bp_view.txt').write_bytes(('\n'.join(rows)+'\n').encode())
 
 
@@ -116,6 +118,10 @@ def configure(result,addon,sm,roster,mode,url,client,cloud):
 <a href="{name}" download>下载资源包 · {client["bytes"]/1048576:.1f} MiB</a>
 <p>从 Steam 库右键游戏 → 管理 → 浏览本地文件。把 <code>{name}</code> 放进 <code>left4dead2/addons</code>。在「附加内容」启用，重启游戏再连接。</p>
 <details><summary>核对 SHA-256</summary><small>{client["sha256"]}</small></details>'''
+        if client.get('combined'):
+            install=(f'<p>请退出游戏。完整解压后双击 BP-Combine.exe，选择 left4dead2.exe。移走旧 BP 包，'
+                     f'只将生成的 bp-sync.vpk 放进 left4dead2/addons。</p><a href="{name}" download>下载离线合成包</a>'
+                     f'<p>SHA-256 {client["sha256"]}</p>')
     else:
         stock='<p>本服使用 FastDL，进服时会请求下载缺失的资源。想跳过下载，请在连接前关闭游戏的自定义内容下载。这会影响其他服务器，之后可恢复。</p>'
         install='<p>连接之前先允许从信任的服务器下载自定义内容和声音，连接时等待资源下载完成。若之前禁止过下载，请先断开并重新连接。</p>'

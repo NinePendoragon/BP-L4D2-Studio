@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import actions
 import delivery
+import rigs
 from stock import single_entries
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -153,13 +154,13 @@ def stage(packs,addon,voice=True,notify=print):
             if (addon/key).exists():
                 raise ValueError('资源路径发生冲突，请更换角色编号')
             put(addon,key,data)
-        roster[slot]=(title,asset,file,groups if voice else {})
+        roster[slot]=(title,asset,file,rigs.stage(file,slot,asset,addon),groups if voice else {})
         del visual,versioned,clips
     banks=sum(bool(values[-1]) for values in roster.values())
     limit=640//banks if banks>4 else 0
     names=[]
     audio=set()
-    for slot,(title,asset,file,groups) in sorted(roster.items()):
+    for slot,(title,asset,file,variants,groups) in sorted(roster.items()):
         selected=trim(groups,limit)
         targets={p.as_posix() for p in actions.allowed_actions(slot,selected)}
         replacements={}
@@ -182,6 +183,7 @@ def stage(packs,addon,voice=True,notify=print):
         for key,data in files.items():
             put(addon,key,data)
         names.append(dict(number=int(slot[-2:]),name=title,model=asset,clips=len(targets)))
+        if variants:names[-1]["rigs"]=variants
     if audio:
         put(addon,actions.CACHE,actions.sound_cache(addon,{Path(p) for p in audio}))
     return names
@@ -235,7 +237,10 @@ def publish(packs,url,voice=True,notify=print,output=None,*,mode="global",cloud=
         client=None
         if mode=='manual':
             notify('生成不含脚本的玩家资源包')
-            client=delivery.resource_pack(temp,addon,web,assets,flags,build.write_vpk)
+            import handpack
+            client=handpack.manual(build.GAME,roster,packs,addon,temp,result,web,sm)
+            if not client:
+                client=delivery.resource_pack(temp,addon,web,assets,flags,build.write_vpk)
         else:
             put(sm,'configs/bp_fastdl.txt',(str(len(records))+'\n'+'\n'.join(records)+'\n').encode('ascii'))
             put(server,'cfg/bp_fastdl.cfg',f'sv_allowdownload 1\nsv_downloadurl "{url}"\n'.encode('ascii'))

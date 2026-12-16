@@ -9,6 +9,7 @@ import zlib
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=re.search(r"^VERSION='([^']+)'",(ROOT/'src/build.py').read_text(encoding='utf8'),re.M)[1]
 FILES=[
+    'sync/Hands.cs','sync/BP-Hands.exe','sync/build-hands.cmd','sync/hands.txt',
     'docs/sync.png','sync/BP-Sync.exe','sync/build.cmd','sync/Sync.cs','sync/Window.cs','sync/bp_reload',
     'sync/rollback.sh','sync/serve.sh','sync/bp-sync.service','sync/host.txt','sync/player.txt',
     'fastdl/bp-check.html','fastdl/bp_view.sp','fastdl/bp_view.smx','fastdl/mixed.txt','fastdl/view.nut','fastdl/view.html',
@@ -21,7 +22,7 @@ FILES=[
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
     'voice/packages.lock.json','voice/scenes.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc17.nut','src/scenes_rc17.nut',
 ]
-MODULES='actions arms audio bake blend_input build delivery fastdl sync_server sync_kit garments motion palette portraits preview source stock worker'
+MODULES='actions arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack garments motion palette portraits preview source stock worker'
 
 
 def scan_bytes(name,data):

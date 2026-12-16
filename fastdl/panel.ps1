@@ -79,6 +79,8 @@
             $info=Get-Content -LiteralPath "$($jobState.dir)\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($info.mode -eq 'sync') {
                 $DeliveryStatus.Text='已生成 {0} 个角色。服主保管 BP，只把 BP-Players.zip 发给玩家。请看「部署步骤.txt」。' -f $info.roles.Count
+                if ($info.hands) { $DeliveryStatus.Text="已生成 BP Sync 和 $($info.hands) 套手臂。玩家助手会合成一个 VPK。" }
+                if ($info.hands_error) { $DeliveryStatus.Text="已生成 BP Sync。手臂未生成，$($info.hands_error)" }
                 $DeliveryProgress.Value=100
                 return
             }

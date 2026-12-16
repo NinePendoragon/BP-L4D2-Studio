@@ -328,10 +328,24 @@ def one_side(data,bones,side,high=False):
     delta=xyz-dst['LowerArm']
     lateral=delta-(delta@axis)[:,None]*axis
     radius=np.linalg.norm(lateral,axis=1,keepdims=True)
-    excess=np.maximum(0.,radius-3.15)
-    compression=excess-1.45*np.tanh(excess/1.45)
+    # Keep folded cuffs clear of the palm and trim flared costume panels in
+    # the viewmodel only. Preserve all knuckle and finger transforms.
+    along=delta@axis
+    forearm=np.linalg.norm(dst['Hand']-dst['LowerArm'])
+    cuff=np.clip((along/forearm-.38)/.52,0,1)[:,None]
+    bound=2.40-.90*cuff
+    excess=np.maximum(0.,radius-bound)
+    compression=excess-.54*np.tanh(excess/.54)
+    fingers=w[:,3:].sum(1)>.04
+    palm=fingers | ((along>=forearm-.5)&(w[:,2]>.48))
     if high:
-        compression[hand]=0
+        palm &= hand | fingers
+        panel=~(hand|fingers)
+        xyz[panel]-=np.maximum(0.,along[panel]-forearm+.38)[:,None]*axis
+        mass=w[panel,2:].sum(1)
+        w[panel,1]+=mass
+        w[panel,2:]=0
+    compression[palm]=0
     xyz-=lateral*compression/np.maximum(radius,1e-8)
     normals=np.einsum('...ij,...j->...i',rotations[faces],data['normals'][keep])
     normals/=np.maximum(1e-9,np.linalg.norm(normals,axis=2,keepdims=True))

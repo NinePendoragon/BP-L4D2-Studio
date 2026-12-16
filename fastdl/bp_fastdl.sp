@@ -6,9 +6,15 @@
 #include <sdktools_stringtables>
 
 public Plugin myinfo = {
+#if defined BP_VIEW
+    name = "BP Studio View", author = "BP L4D2 Studio",
+    description = "BP per-player roster and optional models",
+    version = "1.0.0-rc.27", url = ""
+#else
     name = "BP Studio FastDL", author = "BP L4D2 Studio",
     description = "Registers versioned BP survivor assets at map start",
     version = "1.0.0-rc.21", url = ""
+#endif
 };
 
 int registered;
@@ -28,6 +34,7 @@ public Action Status(int args) {
 void Report() {
 #if defined BP_VIEW
     PrintToServer("[BP View] roles=%d source=%s default=stock", roleCount, preload ? "FastDL" : (syncClient ? "BP Sync" : "opt-in VPK"));
+    ReportCommands();
     if (!preload) return;
 #endif
     ConVar url = FindConVar("sv_downloadurl");

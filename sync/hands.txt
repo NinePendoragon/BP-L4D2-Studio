@@ -1,0 +1,5 @@
+BP Hands RC25 · 可选第一人称实验包
+1. 先按服主说明安装对应的 BP 离线包或同步资源。完整解压本 ZIP，在游戏目录之外双击 BP-Hands.exe，选择自己的 left4dead2.exe。工具在本机读取游戏文件，在工具旁生成 BP-Hands.vpk。无需管理员权限，不会自动安装。
+2. 退出游戏，停用其他替换手臂的 MOD，将 BP-Hands.vpk 放到 left4dead2/addons 并启用。保留本服的 BP 资源包。请勿转发本机生成的 VPK。
+3. 进入支持此功能的服务器，发 !bpsync on，再发 !bp 编号。发 !bphands 查看手臂信号状态。!bphands off 只关闭第一人称联动，!bphands on 恢复。!bp 0 退出选角，!bpsync off 关闭整套 BP。
+4. 若显示异常，退出游戏移走 BP-Hands.vpk 即可回退。游戏文件版本不匹配时请联系服主更新。只使用可信来源的工具与数据。
