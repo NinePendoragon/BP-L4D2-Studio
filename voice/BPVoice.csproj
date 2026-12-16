@@ -6,6 +6,9 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="feedback.json" LogicalName="feedback.json" />
+    <EmbeddedResource Include="fire-skills.json" LogicalName="fire-skills.json" />
+    <EmbeddedResource Include="pickup-lines.json" LogicalName="pickup-lines.json" />
     <PackageReference Include="CUE4Parse" Version="1.2.2.202612" />
   </ItemGroup>
 </Project>

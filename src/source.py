@@ -204,6 +204,8 @@ def fit(data,bones,adjust_clothing=True):
             R[select]+=weight[:,:,None]*(rot-body)
     normal=np.einsum('...ij,...j->...i',R[data['faces']],normals)
     normal/=np.maximum(1e-9,np.linalg.norm(normal,axis=2,keepdims=True))
+    if adjust_clothing:
+        w=garments.bend_weights(data,w)
     top=np.argsort(-w,axis=1)[:,:3]
     weights=np.take_along_axis(w,top,axis=1)
     weights[weights<.001]=0

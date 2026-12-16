@@ -200,9 +200,12 @@ def amplify(path,db):
 def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8, full=True):
     extract(folder,code)
     entries=defaultdict(list)
+    wanted=set(EVENTS.values())
+    if full:
+        wanted.update(actions.ACTION_EVENTS,actions.PICKUP_EVENTS,actions.FEEDBACK_EVENTS,actions.PILL_EVENTS)
     for src in sorted(folder.glob("*.wem")):
         event=src.stem.rsplit('_',1)[0]
-        if event not in EVENTS.values() and not (full and event in actions.ACTION_EVENTS):
+        if event not in wanted:
             continue
         wav=src.with_suffix('.wav')
         run_tool(["vgmstream-cli.exe","-o",wav,src],check=True,stdout=subprocess.DEVNULL,timeout=20)
@@ -264,11 +267,42 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
         raise ValueError("没有可用的原版语音，检查游戏及 DLC 安装路径")
     extra={}
     if full:
-        groups=actions.action_banks(addon,slot,entries,gain_db,amplify,check_pcm,fmt)
+        groups=actions.action_banks(addon,slot,entries,gain_db,amplify,check_pcm,fmt,code)
         total,muted=actions.silence_rest(game,slot,addon)
         if total!=muted+sum(converted.values()):
             raise ValueError('原声覆盖计数不一致')
         extra=dict(actions=groups,original_slots=total,muted=muted,unmatched_reactions=skipped)
+        warnings=[]
+        if not groups.get('adrenaline'):
+            warnings.append('未找到肾上腺素长吼')
+        if not groups.get('defib'):
+            warnings.append('未找到电击器救治成功的欢迎语音')
+        if not groups.get('pills'):
+            warnings.append('止痛药缺少喝饮料或喝完饮料的语音')
+        if entries.get('Gesture_Please') and not groups.get('help'):
+            warnings.append('呼救录音超出时长限制，已跳过')
+        missing_feedback=[cue for cue,action,media in actions.action_sources(code)
+                          if action in actions.FEEDBACK and not any(
+                              media is None or wav.stem.endswith('_'+str(media))
+                              for _,wav,_ in entries.get(cue,()))]
+        if missing_feedback:
+            extra['missing_feedback_events']=missing_feedback
+            warnings.append('击杀、通关、呼救、感谢或道歉语音不完整')
+        if not groups.get('idle'):
+            warnings.append('未找到安全屋闲置语音')
+        skills={Path(group[0]).stem.split('_')[1]:len(group) for group in groups['fire']}
+        extra['fire_skills']=skills
+        missing=[event for event in actions.FIRE_EVENTS if not entries.get(event)]
+        if missing:
+            extra['missing_fire_events']=missing
+            warnings.append(f'燃烧瓶缺少 {len(missing)} 个火系技能语音事件')
+        incomplete=sorted(k for k in actions.PICKUP_EVENTS if len(entries.get(k,()))!=1)
+        if incomplete:
+            extra['incomplete_pickup_events']=incomplete
+            warnings.append('部分拾取语音缺少完整配对')
+        if warnings:
+            extra['action_warning']='，'.join(warnings)+'，请更新语音组件（setup-voice.cmd）并检查本机音色资源。'
+            print(extra['action_warning'],flush=True)
         skipped=[]
     return dict(**extra,voice=code,gain_db=gain_db,coverage=coverage,shortened_hits=shortened,friendly_fire=friendly_fire,
                 files=sum(converted.values()),events=dict(converted),kept_original=skipped,

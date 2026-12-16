@@ -1,0 +1,30 @@
+{
+  "tank": {
+    "Fishing_Result_Maximum": {"AVF04": 650148983},
+    "Gesture_65301": {},
+    "Gesture_65303": {}
+  },
+  "witch": {
+    "Gesture_Janken_Win": {},
+    "Fishing_Result_Maximum": {"AVF04": 992623146}
+  },
+  "special": {
+    "Gesture_ThumbsUp": {},
+    "Gesture_65480": {}
+  },
+  "victory": {
+    "Gesture_65302": {},
+    "Fishing_Result_Normal": {"AVF04": 223516955},
+    "Fishing_Result_Rare": {"AVF04": 720152026}
+  },
+  "help": {
+    "Gesture_Please": {}
+  },
+  "apology": {
+    "Gesture_65408": {}
+  },
+  "thanks": {
+    "etc_Revive": {},
+    "Gesture_65400": {}
+  }
+}

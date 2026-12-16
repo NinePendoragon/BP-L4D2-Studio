@@ -1,0 +1,11 @@
+{
+    "bls": [["Ult_MultiAttack_01_01", "Ult_MultiAttack_01_02"]],
+    "rbl": [["Ult_Buff_01_01", "Ult_Buff_01_02"]],
+    "pfm": [["Ult_MultiAttack_03_01", "Ult_MultiAttack_02_02"]],
+    "lan": [["Ult_SingleAttack_03_01", "Ult_SingleAttack_03_02"]],
+    "common": [
+        ["Ult_Buff_02_01", "Ult_Buff_02_02"],
+        ["Ult_Buff_03_01", "Ult_Buff_03_02"],
+        ["Ult_SingleAttack_02_01", "Ult_SingleAttack_02_02"]
+    ]
+}

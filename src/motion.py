@@ -13,6 +13,11 @@ POSES={
                    LeftFoot=(-35,0),RightFoot=(-35,0),Spine=(16,0),Neck=(-14,0),
                    LeftUpperArm=(-41,4),RightUpperArm=(-41,-4),
                    LeftLowerArm=(-43,0),RightLowerArm=(-43,0)),
+    # Synthetic asymmetric deep bend for kneeling / assisting a teammate.
+    'rescue': dict(LeftUpperLeg=(-104,-23),RightUpperLeg=(-88,20),
+                   LeftLowerLeg=(133,0),RightLowerLeg=(126,0),
+                   LeftFoot=(-29,0),RightFoot=(-38,0),Spine=(30,0),
+                   LeftUpperArm=(-42,0),RightUpperArm=(-42,0)),
     'reach': dict(LeftUpperArm=(-68,18),RightUpperArm=(-68,-18),
                   LeftLowerArm=(-27,0),RightLowerArm=(-27,0),
                   LeftHand=(13,0),RightHand=(13,0)),

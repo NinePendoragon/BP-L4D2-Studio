@@ -20,12 +20,31 @@ var output = Directory.CreateDirectory(args[1]);
 var media = names.Where(p=>p.Contains("/Localized/Japanese/Media/"))
     .Distinct().ToLookup(p=>Path.GetFileNameWithoutExtension(p));
 var events = new[]{"Dmg_S","Dmg_M","Dmg_L","etc_Dead","etc_Dying","etc_Falldeath",
-    "Versatile_Heal",
-    "bls_Attack_S","bsk_Attack_S","mgc_Attack_S","rbl_Attack_S",
-    "bls_Ult_01","bsk_Ult_01","mgc_Ult_01","rbl_Ult_01","sma_Ult_01",
-    "bls_Ult_02","bsk_Ult_02","mgc_Ult_02","rbl_Ult_02"};
+    "Versatile_Heal","possess_01","throw","etc_Drink","etc_FinishedDrink","Gesture_Butler02","etc_Waiting",
+    "bls_Attack_S","bsk_Attack_S","mgc_Attack_S","rbl_Attack_S"}.ToList();
+// Use the same skill list as the packer. Only include skill-specific voice cues.
+using var fireStream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("fire-skills.json");
+using var fire=System.Text.Json.JsonDocument.Parse(fireStream);
+foreach(var skill in fire.RootElement.EnumerateObject()) {
+    var row=skill.Value;
+    for(int take=1;take<=row[1].GetInt32();take++)
+        events.Add($"{row[0].GetString()}_{take:00}");
+}
+// Pickup lines use the ordered voice notifications, not the Ultmax cues.
+using var pickupStream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("pickup-lines.json");
+using var pickup=System.Text.Json.JsonDocument.Parse(pickupStream);
+foreach(var group in pickup.RootElement.EnumerateObject())
+    foreach(var line in group.Value.EnumerateArray())
+        foreach(var part in line.EnumerateArray())
+            events.Add(part.GetString());
+using var feedbackStream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("feedback.json");
+using var feedback=System.Text.Json.JsonDocument.Parse(feedbackStream);
+foreach(var group in feedback.RootElement.EnumerateObject())
+    foreach(var cue in group.Value.EnumerateObject())
+        if (!cue.Value.EnumerateObject().Any() || cue.Value.TryGetProperty(args[2],out _))
+            events.Add(cue.Name);
 int written=0;
-foreach(var evt in events) {
+foreach(var evt in events.Distinct()) {
     var path=names.FirstOrDefault(p=>p.Contains("/Localized/Japanese/Events/Voice/") &&
         p.EndsWith("/Play_avt_vo_"+evt+".uasset",StringComparison.OrdinalIgnoreCase));
     if(path==null || !provider.TrySaveAsset(Path.ChangeExtension(path,"uexp"),out var bank)) continue;

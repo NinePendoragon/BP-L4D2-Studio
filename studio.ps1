@@ -152,9 +152,10 @@ function Show-PoseCheck([switch]$CheckOnly) {
     $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xml))
     $item = $script:poseReport
     $dialog.FindName('PoseImage').Source = $script:poseImage
+    if (!$item.pose_checks.rescue) { $dialog.FindName('RescueLabel').Visibility = 'Collapsed' }
     $dialog.FindName('PoseTitle').Text = "姿势检查  /  $($item.role)"
     $dialog.FindName('Usage').Text = '近景 {0:N0} 面    图集 {1:N2} MiB    VPK {2:N2} MiB' -f $item.triangles[0],($item.model.atlas_bytes / 1MB),($item.model.vpk_bytes / 1MB)
-    $labels = [ordered]@{stride='跨步';crouch='下蹲';reach='前伸';flex='屈肘抬膝'}
+    $labels = [ordered]@{stride='跨步';crouch='下蹲';rescue='救援';reach='前伸';flex='屈肘抬膝'}
     $parts = [ordered]@{sleeve='袖与手臂';pants='下装与腿';sleeve_lower='袖与下半身';bodice='上衣与胸前皮肤';sleeve_chest='袖与胸前'}
     $notes = foreach ($part in $parts.Keys) {
         $base = $item.pose_checks.bind.$part
@@ -298,6 +299,7 @@ function Show-Result([string]$path) {
     if ($report.compact_mesh) { $Status.Text += " · 第三人称已减面，保留 $($report.texture)" }
     elseif ($report.requested_quality) { $Status.Text += "。顶点超限，已切换为轻量模式" }
     if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
+    if ($report.audio.action_warning) { $Status.Text = "已生成 BP-$($report.role).vpk。$($report.audio.action_warning)" }
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
 }

@@ -1,0 +1,8 @@
+{
+    "fireball":     ["mgc_TacticalSkill03_01", 4],
+    "firespark":    ["mgc_TacticalSkill02_03", 4],
+    "fireburner":   ["mgc_TacticalSkill01_02", 1],
+    "scarletblow":  ["bsk_TacticalSkill01_03", 4],
+    "flameimpact":  ["bsk_TacticalSkill02_03", 4],
+    "volcanicrush": ["bsk_TacticalSkill03_03", 4]
+}

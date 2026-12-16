@@ -24,7 +24,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame
 from audio import build_voice, voice_code, reaction
 from stock import read_files
 
-VERSION='1.0.0-rc.4'
+VERSION='1.0.0-rc.14'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -54,7 +54,9 @@ def validate_payload(addon,role,voice):
     if groups:
         slot=ROLES[role]
         scripts=actions.scripts(slot,groups)
-        required=set(actions.originals_all(GAME,slot)) | actions.allowed_actions(slot,groups) | set(scripts)
+        clips=actions.allowed_actions(slot,groups)
+        scripts[actions.CACHE]=actions.sound_cache(addon,clips)
+        required=set(actions.originals_all(GAME,slot)) | clips | set(scripts)
     speaker='teengirl' if role=='Zoey' else ROLES[role]
     reactions=Path('sound/player/survivor/voice')/speaker
     for item in addon.rglob('*'):
@@ -177,7 +179,7 @@ def compile_model(folder,role,adjust_clothing=True):
             body_fit=dict(uniform_scale=scale,relative_to_hip_scale=scale*src['Hips'][2]/dst['Hips'][2],
                           pitch_degrees=float(np.degrees(np.arctan2(rot[2,1],rot[2,2]))))
             (folder/'proportions.json').write_text(json.dumps(body_fit),encoding='utf8')
-            progress(41,'检查跨步、下蹲、前伸和屈肘抬膝时的衣物交叉')
+            progress(41,'检查跨步、下蹲、救援、前伸和屈肘抬膝时的衣物交叉')
             variants,report=motion.evaluate(data,bones,fitted)
             (folder/'motion.json').write_text(json.dumps(report),encoding='utf8')
             np.savez(folder/'preview.npz',xyz=variants.pop('bind'),**variants,faces=data['faces'],uv=data['uv'],

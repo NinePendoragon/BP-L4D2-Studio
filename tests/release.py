@@ -12,7 +12,7 @@ FILES=[
     'BP-L4D2-Studio.cmd','build.cmd','build.ps1','settings.ps1','settings.xaml',
     'studio.ps1','studio.xaml','poses.xaml','LICENSE','NOTICE.txt','TRIAL.md',
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
-    'voice/packages.lock.json','src/mapspawn_addon.nut',
+    'voice/packages.lock.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc14.nut',
 ]
 MODULES='actions arms audio bake blend_input build garments motion palette portraits preview source stock worker'
 

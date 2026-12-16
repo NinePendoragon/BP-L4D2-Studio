@@ -2,11 +2,15 @@
 from pathlib import Path
 import sys
 import unittest
+import wave
+import tempfile
+import struct
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
+import actions
 from arms import smooth_skin, split_corners
 from garments import adjust
 from motion import intersects
@@ -16,6 +20,162 @@ from source import body_frame, humanoid
 
 
 class ExportTests(unittest.TestCase):
+    def test_custom_sound_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            rel=Path('sound/bpstudio/coach/heal_all_00.wav')
+            path=base/rel
+            path.parent.mkdir(parents=True)
+            with wave.open(str(path),'wb') as clip:
+                clip.setparams((1,2,44100,0,'NONE','not compressed'))
+                clip.writeframes(b'\x10\x00'*512)
+            raw=actions.sound_cache(base,{rel})
+            self.assertEqual(struct.unpack_from('<5I',raw),(2,3,0,1,len(raw)-20))
+            name,body=raw[20:].split(b'\0',1)
+            self.assertEqual(name,br'sound\bpstudio\coach\heal_all_00.wav')
+            self.assertEqual(body,bytes.fromhex('2c040000 c114112b 00 2c000000 00040000 ffffffff 00020000'))
+            path.write_bytes(path.read_bytes()[:-2])
+            with self.assertRaises(ValueError):
+                actions.sound_cache(base,{rel})
+
+    def test_fire_skill_coverage(self):
+        expected={
+            'fireball':('mgc_TacticalSkill03_01',4),
+            'firespark':('mgc_TacticalSkill02_03',4),
+            'fireburner':('mgc_TacticalSkill01_02',1),
+            'scarletblow':('bsk_TacticalSkill01_03',4),
+            'flameimpact':('bsk_TacticalSkill02_03',4),
+            'volcanicrush':('bsk_TacticalSkill03_03',4),
+        }
+        self.assertEqual(actions.FIRE_EVENTS,
+                         {f'{prefix}_{i:02d}':skill for skill,(prefix,n) in expected.items()
+                          for i in range(1,n+1)})
+        self.assertEqual({k for k,v in actions.ACTION_EVENTS.items() if v=='fire'},
+                         set(actions.FIRE_EVENTS))
+        self.assertFalse(any('ult' in k.lower() for k in actions.ACTION_EVENTS))
+        slot='teenangst'
+        clips=[[f'bpstudio/{slot}/fire_{skill}_00.wav'] for skill in expected]
+        self.assertEqual(len(actions.allowed_actions(slot,{'fire':clips})),6)
+        for invalid in ('fire_meteor','fire_ice','ult_bsk','fire_all','fire_../unknown'):
+            with self.assertRaises(ValueError):
+                actions.allowed_actions(slot,{'fire':[[f'bpstudio/{slot}/{invalid}_00.wav']]})
+        with self.assertRaises(ValueError):
+            actions.allowed_actions(slot,{'ult':clips})
+
+    def test_feedback_selection_per_voice(self):
+        def selections(code):
+            return {(cue,action):media for cue,action,media in actions.action_sources(code)
+                    if action in actions.FEEDBACK}
+        female=selections("AVF04")
+        self.assertEqual(female["Fishing_Result_Maximum","tank"],650148983)
+        self.assertEqual(female["Fishing_Result_Maximum","witch"],992623146)
+        self.assertEqual(female["Fishing_Result_Normal","victory"],223516955)
+        self.assertEqual(female["Fishing_Result_Rare","victory"],720152026)
+        self.assertIn(("etc_Revive","thanks"),female)
+        self.assertNotIn(("etc_Revival","thanks"),female)
+        for actor in ("AVM04","AVF01"):
+            selected=selections(actor)
+            self.assertFalse(any(cue.startswith("Fishing_") for cue,action in selected))
+            self.assertEqual({action for cue,action in selected},set(actions.FEEDBACK))
+            self.assertTrue(all(value is None for value in selected.values()))
+
+    def test_feedback_manifest_scope(self):
+        for slot in actions.ROLES:
+            groups={key:[[f'bpstudio/{slot}/{key}_all_00.wav']] for key in actions.FEEDBACK}
+            self.assertEqual(len(actions.allowed_actions(slot,groups)),7)
+            manifest=actions.LOADER.parent/'bpstudio'/(slot+'.nut')
+            data=actions.scripts(slot,groups)[manifest]
+            for name in groups:
+                self.assertIn(groups[name][0][0].encode(),data)
+            with self.assertRaises(ValueError):
+                actions.allowed_actions(slot,{'witch':groups['tank']})
+
+    def test_pill_pair_order_and_missing_takes(self):
+        self.assertEqual(actions.PILL_EVENTS,('etc_Drink','etc_FinishedDrink'))
+        for cue in actions.PILL_EVENTS:
+            entries={cue:[(1.0,Path('one.wav'),1.0)]}
+            self.assertIsNone(actions.join_pair(None,entries,actions.PILL_EVENTS,8,None,None,None))
+        self.assertNotIn('etc_Drink',actions.ACTION_EVENTS)
+
+    def test_short_help_and_apology(self):
+        self.assertEqual(actions.FEEDBACK['help'],{'Gesture_Please':{}})
+        self.assertEqual(actions.FEEDBACK['apology'],{'Gesture_65408':{}})
+        self.assertNotIn('Gesture_65481',actions.FEEDBACK_EVENTS)
+        self.assertLessEqual(actions.MAX_HELP_SECONDS,1.8)
+        # Oversized takes must not reach ffmpeg, even if included in a future bank.
+        from unittest.mock import patch
+        entries={'Gesture_Please':[(2.55,Path('test_560867850.wav'),2.55)]}
+        with patch.object(actions,'run_tool') as run:
+            with self.assertRaisesRegex(ValueError,'动作语音库不完整'):
+                actions.action_banks(None,'teenangst',entries,8,None,None,None,'AVF04')
+            run.assert_not_called()
+
+    def test_waiting_voice_bank(self):
+        self.assertEqual(actions.ACTION_EVENTS['etc_Waiting'],'idle')
+        for slot in actions.ROLES:
+            names=[f'bpstudio/{slot}/idle_all_{i:02d}.wav' for i in range(3)]
+            groups={'idle':[names]}
+            self.assertEqual(actions.allowed_actions(slot,groups),{Path('sound')/name for name in names})
+            manifest=actions.LOADER.parent/'bpstudio'/(slot+'.nut')
+            self.assertIn(b'idle =',actions.scripts(slot,groups)[manifest])
+            self.assertNotIn(b'idle =',actions.scripts(slot,{})[manifest])
+
+    def test_defib_greeting_is_separate_from_healing(self):
+        self.assertEqual([name for name,action in actions.ACTION_EVENTS.items() if action=='defib'],
+                         ['Gesture_Butler02'])
+        self.assertNotIn('Gesture_Butler01',actions.ACTION_EVENTS)
+        self.assertEqual(actions.ACTION_EVENTS['Versatile_Heal'],'heal')
+        for slot in actions.ROLES:
+            path=f'bpstudio/{slot}/defib_all_00.wav'
+            groups={'defib':[[path]]}
+            self.assertEqual(actions.allowed_actions(slot,groups),{Path('sound')/path})
+            manifest=actions.LOADER.parent/'bpstudio'/(slot+'.nut')
+            self.assertIn(path.encode(),actions.scripts(slot,groups)[manifest])
+            self.assertNotIn(b'defib',actions.scripts(slot,{})[manifest])
+
+    def test_pickup_pairing_and_missing_halves(self):
+        lines=actions.PICKUP_LINES
+        self.assertEqual(lines['bls'],[['Ult_MultiAttack_01_01','Ult_MultiAttack_01_02']])
+        self.assertEqual(lines['rbl'],[['Ult_Buff_01_01','Ult_Buff_01_02']])
+        self.assertEqual(lines['pfm'],[['Ult_MultiAttack_03_01','Ult_MultiAttack_02_02']])
+        self.assertEqual(lines['lan'],[['Ult_SingleAttack_03_01','Ult_SingleAttack_03_02']])
+        self.assertEqual(len(lines['common']),3)
+        self.assertEqual(len(actions.PICKUP_EVENTS),14)
+        self.assertFalse(actions.PICKUP_EVENTS.intersection(actions.ACTION_EVENTS))
+        incomplete={a:[(1.0,Path('unpaired.wav'),1.0)] for group in lines.values() for a,_ in group}
+        self.assertEqual(actions.pickup_bank(Path('.'),'teenangst',incomplete,8,None,None,None),{})
+        name='bpstudio/teenangst/pickup_bls_00.wav'
+        good={'pickup':{'bls':[[name,44100]]}}
+        self.assertEqual(actions.allowed_actions('teenangst',good),{Path('sound')/name})
+        for bad in ({'lan':[[name,44100]]},{'bls':[[name,0]]},{'bls':[[name,1],[name,1]]}):
+            with self.assertRaises(ValueError):
+                actions.allowed_actions('teenangst',{'pickup':bad})
+
+    def test_shared_action_hooks_across_all_roles(self):
+        common={actions.LOADER,actions.DIRECTOR,actions.AUDIO}
+        shared=actions.scripts('teenangst',{})
+        for slot in actions.ROLES:
+            files=actions.scripts(slot,{})
+            self.assertEqual(set(files),common|{actions.LOADER.parent/'bpstudio'/(slot+'.nut')})
+            for path in common:
+                self.assertEqual(files[path],shared[path])
+        self.assertIn(b'__CollectGameEventCallbacks',shared[actions.DIRECTOR])
+        self.assertNotIn(b'__CollectGameEventCallbacks',shared[actions.LOADER])
+
+    def test_adrenaline_action_is_role_specific(self):
+        self.assertEqual(actions.ACTION_EVENTS['possess_01'], 'adrenaline')
+        slot='teenangst'
+        path='bpstudio/teenangst/adrenaline_all_00.wav'
+        old={k:[[f'bpstudio/{slot}/{k}_all_00.wav']] for k in ('heal','shove')}
+        groups=dict(old,adrenaline=[[path]])
+        manifest=actions.LOADER.parent/'bpstudio'/(slot+'.nut')
+        self.assertNotIn(b'adrenaline',actions.scripts(slot,old)[manifest])
+        self.assertIn(path.encode(),actions.scripts(slot,groups)[manifest])
+        self.assertEqual(actions.allowed_actions(slot,groups)-actions.allowed_actions(slot,old),
+                         {Path('sound')/path})
+        with self.assertRaises(ValueError):
+            actions.allowed_actions('coach',{'adrenaline':[[path]]})
+
     def test_glove_edge_patterns(self):
         active=(np.arange(8)[:,None] & (1<<np.arange(3)))>0
         parent,indices=split_corners(active)

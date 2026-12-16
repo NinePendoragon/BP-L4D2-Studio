@@ -25,5 +25,5 @@ $SwapPreview.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.B
 if ($Portrait.Source.PixelHeight -ne 930) { throw 'Body switch failed' }
 if (!$PoseButton.IsEnabled) { throw 'Pose button unavailable' }
 $panel = Show-PoseCheck -CheckOnly
-if ($panel.FindName('PoseImage').Source.PixelWidth -ne 1728 -or !$panel.FindName('Usage').Text -or !$panel.FindName('PoseAdvice').Text) { throw 'Missing pose render or metrics' }
+if ($panel.FindName('PoseImage').Source.PixelWidth -ne 2160 -or !$panel.FindName('Usage').Text -or !$panel.FindName('PoseAdvice').Text) { throw 'Missing pose render or metrics' }
 Write-Output "GUI completed $script:result"

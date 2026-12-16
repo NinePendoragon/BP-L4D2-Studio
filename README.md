@@ -4,7 +4,7 @@
 
 请先用 BP Character Studio 将角色导出为完整的 `.blend` 文件。工坊会把这个文件转换为《求生之路 2》幸存者 MOD，将角色模型、第一人称手臂、头像及可选语音打包为一个 VPK。
 
-**[下载 BP Character Studio 导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases)** · [独立版 1.0 RC4](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/tag/v1.0.0-rc.4) · [试用指南](TRIAL.md) · [测试方法](docs/testing.md)
+**[下载 BP Character Studio 导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases)** · [工坊 1.0 RC14 预发布](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/tag/v1.0.0-rc.14) · [试用指南](TRIAL.md) · [测试方法](docs/testing.md)
 
 ## 在导出器中启用工坊（推荐）
 
@@ -14,7 +14,7 @@
 2. 导出角色后，在「导出结果」中选中对应的 `.blend`，点击「发送到 L4D2 MOD 工坊」。
 3. 首次使用时，打开工坊右上角的「路径设置」，选择 Blender 4.4 和《求生之路 2》根目录。
 
-如果已安装旧版工坊，请先关闭工坊窗口，再到导出器的「插件」中点击「检查插件更新」。
+**从旧版升级**　关闭工坊，在导出器的「插件」中点击「检查插件更新」，选择 1.0.0-rc.14。需要语音时，请在更新后的工坊目录重新运行 `setup-voice.cmd`，再生成并替换旧 VPK。只生成模型可跳过语音安装。
 
 ![L4D2 MOD 工坊主界面](docs/studio.png)
 
@@ -22,7 +22,7 @@
 
 独立版同样依赖 BP Character Studio 导出的完整 `.blend`，需要保留 `Character` 网格、骨架、控制数据、打包贴图和 `bp_appearance`。已有该文件时，转换期间无需运行导出器。
 
-完整解压 RC4 试用包，双击 `BP-L4D2-Studio.exe`，在「路径设置」中选择 Blender 和游戏根目录，然后将模型拖入工坊。只做模型时可以留空语音资源路径。
+下载并完整解压 [RC14 试用包](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.14/BP-L4D2-Studio-1.0.0-rc.14-trial.zip)，双击 `BP-L4D2-Studio.exe`，在「路径设置」中选择 Blender 和游戏根目录，然后将模型拖入工坊。只做模型时可以留空语音资源路径。
 
 ## 生成和安装 MOD
 
@@ -34,7 +34,7 @@
 
 ## Windows 启动方式
 
-RC4 的 `BP-L4D2-Studio.exe` 直接在应用进程中运行 WPF 界面。请将旧快捷方式改为指向这个应用程序。旧的 `.cmd` 入口会转交给它，批处理启动时仍可能闪一下控制台。RC1 试用包只有批处理入口。
+`BP-L4D2-Studio.exe` 直接在应用进程中运行 WPF 界面。请将旧快捷方式改为指向这个应用程序。旧的 `.cmd` 入口会转交给它，批处理启动时仍可能闪一下控制台。RC1 试用包只有批处理入口。
 
 从源码运行时，先在项目根目录执行 `launcher\build.cmd`，编译启动器。需要 Windows PowerShell 5.1 和 64 位 .NET Framework 4.8。启动器源码在 `launcher/Studio.cs`，试用版程序未签名。命令行转换、语音组件安装和测试脚本仍在终端显示日志。
 
@@ -53,7 +53,21 @@ RC4 的 `BP-L4D2-Studio.exe` 直接在应用进程中运行 WPF 界面。请将�
 
 ## 语音
 
-语音可选，首次使用请按[指南](TRIAL.md)运行 `setup-voice.cmd` 并配置本机资源。启用完整替换会静音该角色未匹配的原版对白和警告，可能缺少部分队友提示。治疗、推击命中和随机职业大招语音依赖房主加载事件脚本。工具不加入背景音乐。
+语音可选。首次使用请按[试用指南](TRIAL.md#可选语音)运行 `setup-voice.cmd` 并配置本机资源。启用「静音原版对白，启用动作语音」会静音该角色未匹配的原版对白和警告，可能缺少部分队友提示。工具不加入背景音乐。
+
+**动作语音需要房主加载脚本**，听到新语音的玩家也需要安装相同角色包。建议先在单机或自己创建的房间试用。
+
+| 场景 | RC14 行为 |
+| --- | --- |
+| 倒地、挂边或被特感控制 | 检测到遇险时短呼救，之后每 5 秒一次。队友救援成功后道谢 |
+| 电击器复活 | 施救者成功救回队友后说「主人，欢迎回来」，获救者稍后回应 |
+| 服用止痛药、注射肾上腺素 | 止痛药成功后连播喝饮料和喝完的原声。肾上腺素成功后播放火龙附身长吼 |
+| 误伤队友 | 误伤者道歉，5 秒内最多一次。「被队友误伤时使用轻伤语音」只控制受伤者 |
+| 安全屋停留 | 第 20 秒首次播放，之后每隔 40 秒随机选一句，相邻两次不重复 |
+| 击杀和通关 | Tank、Witch、其他特感和章节胜利各有独立语音组 |
+| 其他动作 | 包括治疗、扶起、推击、三种投掷物和四类拾取事件。燃烧瓶使用六个火系技能的人声，拾取时把分段的职业语音合成完整一句 |
+
+具体触发条件、音色差异和控制台排查方法见[动作语音指南](TRIAL.md#动作语音)。
 
 ## 命令行
 

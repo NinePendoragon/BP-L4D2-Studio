@@ -16,6 +16,7 @@
   <UniformGrid Grid.Row="2" Rows="1" Margin="0,8">
    <TextBlock Text="跨步" HorizontalAlignment="Center"/>
    <TextBlock Text="下蹲" HorizontalAlignment="Center"/>
+   <TextBlock Name="RescueLabel" Text="救援" HorizontalAlignment="Center"/>
    <TextBlock Text="前伸" HorizontalAlignment="Center"/>
    <TextBlock Text="屈肘抬膝" HorizontalAlignment="Center"/>
   </UniformGrid>

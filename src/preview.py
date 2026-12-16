@@ -151,7 +151,7 @@ def render_poses():
     s.render.film_transparent=False
     # Rigid three-quarter views of the already skinned test poses.
     shapes=[]
-    for key,angle in zip(('stride','crouch','reach','flex'),(-42,49,-36,43)):
+    for key,angle in zip(('stride','crouch','rescue','reach','flex'),(-42,49,-130,-36,43)):
         xyz=data[key].copy()
         a=np.radians(angle)
         xyz=xyz@np.array([[np.cos(a),-np.sin(a),0],[np.sin(a),np.cos(a),0],[0,0,1]])

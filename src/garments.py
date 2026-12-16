@@ -166,3 +166,44 @@ def adjust(data):
             points[:,:2]+=delta*(band*.15)[:,None]
         smooth_fabric(data,weights,lower,lower*ramp((.15-h)/.25)*.75)
     return points,weights,normals
+
+
+def bend_weights(data,weights):
+    """Smooth hip and knee bends without moving bind-pose vertices or pivots."""
+    if 'material_names' not in data:
+        return weights
+    names=list(data['names'])
+    joints=dict(zip(names,data['joints']))
+    thigh=np.linalg.norm(joints['LeftUpperLeg']-joints['LeftLowerLeg'])
+    if thigh<1e-6:
+        return weights
+    points=data['xyz']
+    _,depth,height=((points-joints['Hips'])/thigh).T
+    def select(predicate):
+        slots=np.array([predicate(n.lower()) for n in data['material_names']])
+        mask=np.zeros(len(points),bool)
+        mask[data['faces'][slots[data['material_ids']]]]=True
+        return mask
+    skin=select(lambda n:'_bdl_' in n and ('_skin_' in n or '_socks' in n))
+    coat=select(lambda n:'_bdu_' in n and '_skin_' not in n)
+    rear=coat*ramp((depth+.02)/.18)*ramp((-height-.03)/.24)
+    out=weights.copy()
+    for side in ('Left','Right'):
+        upper=names.index(side+'UpperLeg')
+        calf=names.index(side+'LowerLeg')
+        knee=(points[:,2]-joints[side+'LowerLeg'][2])/thigh
+        # Keep each side's total leg influence. Ease the transition over
+        # the knee instead of making a single ring carry the whole bend.
+        blend=.67*skin*ramp((.38-np.abs(knee))/.12)
+        change=blend*((out[:,upper]+out[:,calf])*ramp(.5+knee/.42)-out[:,upper])
+        out[:,upper]+=change
+        out[:,calf]-=change
+        # Long coat tails inherit sparse calf weights from the source rig.
+        # Reduce that pull behind the pelvis when one knee is raised.
+        release=.55*rear*out[:,calf]
+        out[:,calf]-=release
+        out[:,names.index('Hips')]+=release
+    smooth_fabric(data,out,skin,.92*skin*ramp((height+.45)/.2))
+    if rear.any():
+        smooth_fabric(data,out,coat,.98*coat*ramp((-height-.01)/.26)*ramp((depth+.02)/.18))
+    return out
