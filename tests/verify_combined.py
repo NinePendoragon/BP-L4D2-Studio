@@ -39,7 +39,7 @@ def audit(folder,game,fixture):
     report=json.loads((folder/'report.json').read_text(encoding='utf8'))
     slot=report['slot']
     voice=report['audio']
-    assert report['version'] == '1.0.0-rc.17' and voice['integrated'] and not voice['kept_original']
+    assert report['version'] in ('1.0.0-rc.17','1.0.0-rc.18','1.0.0-rc.19','1.0.0-rc.20','1.0.0-rc.21') and voice['integrated'] and not voice['kept_original']
     groups=voice['actions']
     assert 'ult' not in groups and 'ult_jobs' not in voice
     assert voice['fire_skills']=={key:count*3 for key,(_,count) in FIRE_SKILLS.items()}
@@ -71,7 +71,11 @@ def audit(folder,game,fixture):
     actions=allowed_actions(slot,groups)
     approved=scripts(slot,groups)
     server=report['server']
-    assert server['path']==f"server/left4dead2/addons/bp-server-{report['role'].lower()}.vpk"
+    role=report['role']
+    label=(report.get('english_name') or report.get('display_name')) if report['version']!='1.0.0-rc.17' else ''
+    assert path.name==(f'BP-{role}-{label}.vpk' if label else f'BP-{role}.vpk')
+    host_name=f'BP-Server-{role}-{label}.vpk' if label else f'bp-server-{role.lower()}.vpk'
+    assert server['path']=='server/left4dead2/addons/'+host_name
     host=folder/server['path']
     assert host.stat().st_size==server['bytes'] and server['clips']==len(actions)
     assert hashlib.sha256(host.read_bytes()).hexdigest()==server['sha256']
@@ -162,11 +166,11 @@ def audit(folder,game,fixture):
 
 if __name__=='__main__':
     game=Path(os.environ['L4D2_ROOT'])
-    fixture=Path(os.environ.get('BP_L4D2_FIXTURE',ROOT/'work/rc17/fixture'))
+    fixture=Path(os.environ.get('BP_L4D2_FIXTURE',ROOT/'work/rc18/fixture'))
     for role in ('Zoey','Coach'):
         for report in sorted((ROOT/'output').glob('*-'+role+'/report.json'),reverse=True):
             r=json.loads(report.read_text(encoding='utf8'))
-            if r.get('version') == '1.0.0-rc.17' and (r.get('audio') or {}).get('actions'):
+            if r.get('version') in ('1.0.0-rc.17','1.0.0-rc.18','1.0.0-rc.19','1.0.0-rc.20','1.0.0-rc.21') and (r.get('audio') or {}).get('actions'):
                 audit(report.parent,game,fixture)
                 break
         else:

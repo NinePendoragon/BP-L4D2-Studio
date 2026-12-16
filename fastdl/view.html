@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BP 角色 · 同房选择</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#eef4fb;color:#17304c;font:16px/1.7 "Microsoft YaHei UI",sans-serif}main{max-width:850px;padding:38px 24px;margin:auto}header{color:#315c87;font-weight:bold;letter-spacing:1px;font-size:14px}
+h1{font-size:clamp(24px,5vw,34px);margin:10px 0}h2{font-size:20px;margin:2px 0 10px}p{margin:8px 0}section{background:white;border:1px solid #d8e5f2;border-radius:16px;padding:20px 23px;margin:18px 0}
+section.bp{border-top:4px solid #325bd8}code{font:0.94em Consolas,monospace;background:#e8f0ff;color:#123f81;border-radius:5px;padding:3px 6px;overflow-wrap:anywhere}
+a{display:inline-block;background:#2456cf;color:#fff;font-weight:bold;text-decoration:none;border-radius:9px;padding:9px 16px;margin:8px 0}
+ul{display:flex;flex-wrap:wrap;padding:0;gap:10px}li{list-style:none}footer,small{font-size:14px;color:#415d77;overflow-wrap:anywhere}details{margin-top:10px}summary{cursor:pointer}
+</style><main><header>BP STUDIO　/　求生之路 2</header>
+<h1>同一个房间，自己选外观</h1>
+<p>默认显示原版。你的选择只影响自己的视角。开启后，其他开启 BP 的队友也能看见你选的角色。</p>
+<section><h2>保留原版</h2>{{stock}}
+<p>已开启过 BP 时，在聊天栏发 <code>!bpsync off</code> 即可关闭显示并退出选角。已下载的文件会保留。</p></section>
+<section class="bp"><h2>使用 BP 角色</h2>{{install}}
+<p>进图后在聊天栏发 <code>!bpsync</code>，确认已备好资源，再选「开启 BP」。之后发 <code>!bp</code> 查看名单。</p>
+<ul>{{roles}}</ul>
+<p>输入上面任一命令选角。<code>!bp 0</code> 只恢复自己的角色。重新连接或换图后若回到原版，再开启一次。</p></section>
+<footer><p><a href="bp-check.html">检查本机角色 MOD 冲突</a></p>看见 ERROR 或角色贴图异常时，先发 <code>!bpsync off</code>，检查本机资源是否已启用且与服主版本一致。只安装信任的服主提供的资源。</footer></main></html>

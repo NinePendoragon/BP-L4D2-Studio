@@ -1,0 +1,25 @@
+BP Sync　给 Linux 服主
+游戏地址　{game}　　　同步端口　TCP {port}
+
+第一次安装
+1. 保存本次输出。只发 BP-Players.zip 给朋友。BP 文件夹含签名私钥和角色原包，严禁发给玩家或放进网站。以后加角色不用重新生成套件。
+2. 游戏专服需已安装 MetaMod:Source、SourceMod 1.12、SDKTools 和 SafeProxy 1.2.0。Linux 还需 Python 3.9+ 与 openssl。先备份、停游戏服，移走旧 BP 编号包，去掉之前只为 BP 配的 exec bp_fastdl.cfg。保留其他 MOD。
+3. 用游戏服账号上传 BP 整个目录，和 left4dead2 文件夹并排。在这两个文件夹的上级目录运行
+   cd BP
+   chmod 700 . && chmod 600 private.pem
+   sh bp_reload
+   sh serve.sh
+4. 最后一行是前台同步服务，保持运行。在防火墙和云安全组只向需要的玩家允许 TCP {port}。另开终端启动游戏服。开图后在专服控制台运行 bp_fastdl_status，确认角色数量和 default=stock。让朋友用助手检查名单。
+
+后台常驻（可选，使用支持用户服务的 systemd）
+在 BP 目录内结束前台测试后运行以下命令。家目录中的 BP 路径须指向当前文件夹，已有其他同名目录请勿覆盖。
+   mkdir -p ~/.config/systemd/user
+   if [ ! -e "$HOME/BP" ]; then ln -s "$PWD" "$HOME/BP"; fi
+   test "$HOME/BP" -ef "$PWD" && cp bp-sync.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now bp-sync
+用户退出登录后仍需运行时，由管理员为该用户启用 linger，或使用现有面板托管 sh serve.sh。
+
+以后改角色
+停游戏服 → 改 BP/models 中的独立编号 VPK（每号一个，保留完整名单）→ 在 BP 里执行 sh bp_reload → 启动游戏服。同步服务会使用新清单，无须重启。若执行失败请先修正提示。可停服运行 sh rollback.sh 恢复上一次部署的专服文件及清单，models 输入文件需自行还原。首次部署前未装 BP 时回退会撤下本次安装。
+切勿换掉 private.pem 和 public.txt。重新生成整套会更换密钥，需重新发玩家 ZIP。
+HTTP 仅用于可共享的角色资源，签名校验不提供保密。仅在可信朋友服使用。备份和密钥不要公开。请只分发有权分享的资源。不要将未经信任的模型放入本服。
+扩展下载 https://github.com/Mikusch/safeproxy/releases/tag/1.2.0

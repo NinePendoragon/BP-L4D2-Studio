@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BP L4D2 Studio · 1.0 RC17" Width="860" Height="724" MinWidth="650" MinHeight="440"
+        Title="BP L4D2 Studio · 1.0 RC21" Width="860" Height="724" MinWidth="650" MinHeight="440"
         WindowStartupLocation="CenterScreen" Background="#F3F6FB" FontFamily="Segoe UI, Microsoft YaHei UI, Yu Gothic UI"
         FontSize="14" Foreground="#182840" UseLayoutRounding="True" AllowDrop="True">
   <Window.Resources>
@@ -79,9 +79,11 @@
       <DockPanel>
         <Button Name="PathsButton" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="White"
                 Background="#254479" BorderBrush="#6384BC" Content="路径设置"/>
+        <Button Name="FastDLButton" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="White"
+                Background="#254479" BorderBrush="#6384BC" Content="专服分发" ToolTip="让玩家按需同步角色，或配置全员 FastDL"/>
         <StackPanel VerticalAlignment="Center">
           <TextBlock Text="L4D2 MOD 工坊" Foreground="White" FontSize="21" FontWeight="SemiBold"/>
-          <TextBlock Text="BP Character Studio  ·  求生之路 2  ·  1.0 RC17" FontSize="12" Foreground="#C1D7FF" Margin="0,2,0,0"/>
+          <TextBlock Text="BP Character Studio  ·  求生之路 2  ·  1.0 RC21" FontSize="12" Foreground="#C1D7FF" Margin="0,2,0,0"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -124,7 +126,13 @@
               <TextBlock Style="{StaticResource Heading}" Text="角色设置" Margin="0,0,20,0"/>
               <ComboBox Name="CharacterNumber" Width="158" ToolTip="原版替换沿用八名幸存者。独立角色请分配不同编号，游戏内输入 !bp 选择。"/>
               <Label Name="NameLabel" Content="角色名（选填）" Margin="16,0,0,0" Target="{Binding ElementName=CharacterName}"/>
-              <TextBox Name="CharacterName" MaxLength="24" ToolTip="可用中英文、数字、空格、下划线、点和短横线。用于附加内容标题和独立角色选角，保留玩家昵称。"/>
+              <CheckBox Name="UseEnglishName" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Content="英文文件名" ToolTip="默认用角色名命名 VPK。若队友或服务器读不了中文，勾选后单独填写英文名。"/>
+              <TextBox Name="CharacterName" MaxLength="24" ToolTip="用于 VPK 文件名、附加内容标题和独立选角。例如 09 号填晴岚，生成 BP-09-晴岚.vpk。"/>
+            </DockPanel>
+            <DockPanel Name="EnglishRow" Visibility="Collapsed" Margin="0,6,0,0">
+              <Label Content="文件英文名" Target="{Binding ElementName=EnglishName}"/>
+              <TextBox Name="EnglishName" Width="158" MaxLength="24" ToolTip="只填名字，例如 QingLan。允许英文字母、数字、下划线和短横线。"/>
+              <TextBlock Text="例如 QingLan。游戏里仍显示上面的角色名。" Style="{StaticResource Note}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
             <UniformGrid Rows="1" Margin="0,6,-12,0">
               <DockPanel Margin="0,0,12,0">

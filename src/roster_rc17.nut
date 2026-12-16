@@ -74,7 +74,9 @@ bp.loadRoster <- function(world) {
         local data={}
         try { IncludeScript("bpstudio/"+key,data) } catch (err) { continue }
         if (!("displayName" in data) || !("clips" in data)) continue
-        local path="models/survivors/"+key+".mdl"
+        // FastDL has a content-specific model path but a stable chat number.
+        local asset=("assetKey" in data) ? data.assetKey : key
+        local path="models/survivors/"+asset+".mdl"
         try {
             local index=world.PrecacheModel(path)
             if (index==null || index<=0) throw "no model index"

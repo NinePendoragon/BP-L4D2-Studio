@@ -12,7 +12,6 @@ import subprocess
 from worker import run_tool
 import sys
 import tempfile
-import zlib
 
 import numpy as np
 
@@ -22,9 +21,9 @@ import motion
 import portraits
 from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame
 from audio import build_voice, voice_code, reaction
-from stock import read_files
+from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.17'
+VERSION='1.0.0-rc.21'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -106,7 +105,7 @@ def package(folder, addon, dest, role, voice=False, character=None, name=''):
     write_vpk(folder,addon,dest,title,flags)
 
 
-def package_server(folder,addon,out,role,voice):
+def package_server(folder,addon,out,role,voice,label=''):
     """Copy only the verified event scripts and custom sounds needed by a dedicated host."""
     if not voice or not voice.get('actions'):
         return None
@@ -123,7 +122,7 @@ def package_server(folder,addon,out,role,voice):
         if rel in files and (addon/rel).read_bytes()!=files[rel]:
             raise ValueError('服务器与玩家包不一致 '+rel.as_posix())
         shutil.copyfile(addon/rel,target)
-    dest=out/'server'/'left4dead2'/'addons'/f'bp-server-{role.lower()}.vpk'
+    dest=out/'server'/'left4dead2'/'addons'/actions.vpk_filename(role,label,server=True)
     dest.parent.mkdir(parents=True,exist_ok=True)
     write_vpk(folder,server,dest,f'BP Studio - {role} Dedicated Server',' "addonContent_Sound" "1"\n')
     return dict(path=dest.relative_to(out).as_posix(),bytes=dest.stat().st_size,
@@ -135,35 +134,25 @@ def write_vpk(folder,addon,dest,title,flags):
         f'"AddonInfo"\n{{\n "addonSteamAppID" "550"\n "addonTitle" "{title}"\n'
         f' "addonVersion" "{VERSION}"\n "addonAuthor" "BP L4D2 Studio"\n{flags}}}\n',encoding='utf8')
     run(folder,[BIN/'vpk.exe',addon.name],addon.name+'-pack')
-    target=addon.with_suffix('.vpk')
-    run(folder,[BIN/'vpk.exe','l',target],addon.name+'-list')
+    # Valve's legacy tool can return success even when it cannot read a filename.
+    target=addon.with_suffix('.vpk').rename(folder/dest.name)
+    try:
+        listing=run(folder,[BIN/'vpk.exe','l',target.name],addon.name+'-list')
+    except RuntimeError as exc:
+        if not target.name.isascii():
+            raise ValueError('无法列出 VPK 内容，可勾选「英文文件名」后重试。'+str(exc)) from exc
+        raise
+    if b'addoninfo.txt' not in listing.read_bytes():
+        if not target.name.isascii():
+            raise ValueError('VPK 工具无法读取生成的文件，请勾选「英文文件名」并填写英文名，或使用 --english-name QingLan')
+        raise ValueError('VPK 工具未能列出 addoninfo.txt，请检查生成的文件')
     # Verify every single-file VPK entry, including preloaded bytes and CRC.
-    data=target.read_bytes()
-    sig,version,size=struct.unpack_from('<III',data)
-    if sig!=0x55aa1234 or version not in (1,2):
-        raise ValueError('VPK 文件头无效')
-    pos=12 if version==1 else 28
-    start=pos+size
-    def word():
-        nonlocal pos
-        end=data.index(b'\0',pos,start)
-        name=data[pos:end].decode('ascii')
-        pos=end+1
-        return name
     expected={p.relative_to(addon).as_posix().lower() for p in addon.rglob('*') if p.is_file()}
-    while ext:=word():
-        while path:=word():
-            while name:=word():
-                crc,preload,archive,offset,length,term=struct.unpack_from('<IHHIIH',data,pos)
-                pos+=18
-                file=(('' if path==' ' else path+'/')+name+'.'+ext).lower()
-                content=data[pos:pos+preload]+data[start+offset:start+offset+length]
-                if (archive!=0x7fff or term!=65535 or zlib.crc32(content)!=crc or
-                        file not in expected or content!=(addon/file).read_bytes()):
-                    raise ValueError('VPK 校验失败 '+file)
-                pos+=preload
-                expected.remove(file)
-    if expected or pos!=start:
+    for file,content in single_entries(target):
+        if file not in expected or content!=(addon/file).read_bytes():
+            raise ValueError('VPK 校验失败 '+file)
+        expected.remove(file)
+    if expected:
         raise ValueError('打包缺少文件 '+str(expected))
     # Publish only complete archives, including when the optional voice job fails.
     target.replace(dest)
@@ -314,6 +303,7 @@ def blender(folder,script,*args,blend=None):
 
 def build(args):
     args.name=actions.display_name(args.name)
+    args.file_label=actions.filename_label(args.name,args.english_name,'mbcs' if os.name=='nt' else None)
     if args.number:
         if not args.name:
             raise ValueError('独立角色需要填写角色名')
@@ -330,7 +320,8 @@ def build(args):
         out=stage/'result'
         out.mkdir()
         meta=build_model(args,stage,out)
-        meta.update(version=VERSION,slot=ROLES[args.role],display_name=args.name,number=args.number)
+        meta.update(version=VERSION,slot=ROLES[args.role],display_name=args.name,number=args.number,
+                    english_name=args.english_name)
         meta['sha256']={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(out.glob('*.vpk'))}
         (out/'report.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf8')
         out.rename(dest)
@@ -404,7 +395,7 @@ def build_model(args,stage,out):
             meta['audio_error']=str(exc)
             print('语音失败，已保留模型包。'+str(exc),flush=True)
     progress(96,'合并并逐项校验角色 VPK')
-    output=out/(f'bp-character-{args.number:02}.vpk' if character else 'BP-'+args.role+'.vpk')
+    output=out/actions.vpk_filename(args.role,args.file_label,args.number)
     meta['filename']=output.name
     package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)
     meta['model']['vpk_bytes']=output.stat().st_size
@@ -415,7 +406,7 @@ def build_model(args,stage,out):
     elif meta['audio'] and meta['audio'].get('actions'):
         progress(98,'生成自建专服语音包，校验脚本和音频')
         try:
-            meta['server']=package_server(stage,stage/'model',out,args.role,meta['audio'])
+            meta['server']=package_server(stage,stage/'model',out,args.role,meta['audio'],args.file_label)
         except Exception as exc:
             shutil.rmtree(out/'server',ignore_errors=True)
             meta['server_error']=str(exc)
@@ -426,7 +417,8 @@ def build_model(args,stage,out):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('blend',type=Path)
-    parser.add_argument('--name',default='',help='角色显示名，独立角色必填')
+    parser.add_argument('--name',default='',help='游戏显示名，默认也用于 VPK 文件名，独立角色必填')
+    parser.add_argument('--english-name',default='',help='仅用于 VPK 文件名的英文名，如 QingLan，不改游戏显示名')
     parser.add_argument('--number',type=int,choices=range(1,33),help='独立角色编号 1–32，不填则替换原版幸存者')
     parser.add_argument('--keep-original',action='store_true',help='保留对白，仅替换反应，不加入动作脚本')
     parser.add_argument('--friendly-fire',action='store_true',help='用受击短音替换队友误伤抱怨')

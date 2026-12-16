@@ -2,20 +2,49 @@
 import hashlib
 from pathlib import Path
 import re
+import struct
 import zipfile
+import zlib
 
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=re.search(r"^VERSION='([^']+)'",(ROOT/'src/build.py').read_text(encoding='utf8'),re.M)[1]
 FILES=[
+    'docs/sync.png','sync/BP-Sync.exe','sync/build.cmd','sync/Sync.cs','sync/Window.cs','sync/bp_reload',
+    'sync/rollback.sh','sync/serve.sh','sync/bp-sync.service','sync/host.txt','sync/player.txt',
+    'fastdl/bp-check.html','fastdl/bp_view.sp','fastdl/bp_view.smx','fastdl/mixed.txt','fastdl/view.nut','fastdl/view.html',
+    'fastdl/bp_fastdl.sp','fastdl/bp_fastdl.smx','fastdl/deploy.txt','fastdl/panel.ps1','fastdl/panel.xaml','docs/fastdl.png',
     'src/roster_rc17.nut',
     'BP-L4D2-Studio.exe','launcher/Studio.cs',
     'launcher/build.cmd',
     'BP-L4D2-Studio.cmd','build.cmd','build.ps1','settings.ps1','settings.xaml',
-    'studio.ps1','studio.xaml','poses.xaml','LICENSE','NOTICE.txt','TRIAL.md',
+    'studio.ps1','studio.xaml','poses.xaml','docs/studio.png','docs/stock.png','LICENSE','NOTICE.txt','TRIAL.md',
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
     'voice/packages.lock.json','voice/scenes.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc17.nut','src/scenes_rc17.nut',
 ]
-MODULES='actions arms audio bake blend_input build garments motion palette portraits preview source stock worker'
+MODULES='actions arms audio bake blend_input build delivery fastdl sync_server sync_kit garments motion palette portraits preview source stock worker'
+
+
+def scan_bytes(name,data):
+    if name.endswith('.png'):
+        # The screenshots are WPF PNGs. Compressed pixels contain arbitrary
+        # byte patterns, so check their chunk types and reject text metadata.
+        if data[:8]!=b'\x89PNG\r\n\x1a\n':
+            raise ValueError('Invalid screenshot '+name)
+        offset=8
+        while offset<len(data):
+            size,kind=struct.unpack_from('>I4s',data,offset)
+            if kind not in (b'IHDR',b'IDAT',b'IEND',b'sRGB',b'gAMA',b'pHYs'):
+                raise ValueError('Unexpected screenshot metadata '+name)
+            offset+=size+12
+        if offset!=len(data) or not data.endswith(b'IEND\xaeB\x60\x82'):
+            raise ValueError('Incomplete screenshot '+name)
+        return b''
+    if name.endswith('.smx'):
+        if data[:4]!=b'FFPS' or data[6]!=1:
+            raise ValueError('Expected compressed SourceMod plugin')
+        offset=struct.unpack_from('<I',data,20)[0]
+        data=data[:offset]+zlib.decompress(data[offset:])
+    return data.lower()
 
 
 def main():
@@ -34,7 +63,7 @@ def main():
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
         for name in z.namelist():
-            data=z.read(name).lower()
+            data=scan_bytes(name,z.read(name))
             if name.endswith('.exe'):
                 header=int.from_bytes(data[60:64],'little')
                 if data[:2]!=b'mz' or data[header+92:header+94]!=b'\x02\x00':

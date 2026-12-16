@@ -42,6 +42,18 @@ try {
         if (!$Actions.IsEnabled -or !$VoiceGain.IsEnabled) {throw 'Voice options should be enabled'}
         $CharacterNumber.SelectedIndex=9
         $CharacterName.Text='BP 09'
+        if ($EnglishRow.IsVisible) {throw 'English override should be opt-in'}
+        $UseEnglishName.IsChecked=$true
+        $window.UpdateLayout()
+        if (!$EnglishName.IsVisible -or !$EnglishName.IsEnabled) {throw 'English name field missing'}
+        $EnglishName.Text='QingLan'
+        Toggle-Controls $false
+        if ($UseEnglishName.IsEnabled -or $EnglishName.IsEnabled) {throw 'Editable filename during export'}
+        Toggle-Controls $true
+        $UseEnglishName.IsChecked=$false
+        if ($EnglishRow.IsVisible -or $CharacterName.Text -ne 'BP 09') {throw 'English override changed game name'}
+        $CharacterName.Text='BP 10'
+        if ($EnglishName.Text) {throw 'New character inherited an old English filename'}
         if ($Icons.IsChecked -or $Arms.IsChecked -or $FriendlyFire.IsEnabled -or $Actions.IsEnabled -or !$Actions.IsChecked) {throw 'Independent mode shares stock assets'}
         Toggle-Controls $false
         Toggle-Controls $true
@@ -59,7 +71,7 @@ try {
     $OptionsScroll.ScrollToEnd()
     $window.UpdateLayout()
     if ($OptionsScroll.VerticalOffset -le 0 -or $RunButton.TranslatePoint([Windows.Point]::new(0,0),$window).Y -ne $fixed) { throw 'Footer moved with form' }
-    foreach ($field in $Survivor,$Quality,$Shading,$Actions,$FriendlyFire,$Icons) {
+    foreach ($field in $Survivor,$Quality,$Shading,$Actions,$FriendlyFire,$Icons,$UseEnglishName,$CharacterName) {
         if ([Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($field)) {throw "Clipped $($field.Name)"}
     }
     $paths=Show-StudioPaths -CheckOnly
@@ -87,6 +99,8 @@ try {
         $window.Height=724
         $window.UpdateLayout()
         Show-Result $ResultPath
+        $info=Get-Content -LiteralPath "$ResultPath\report.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($info.filename -and !$Status.Text.Contains($info.filename)) {throw 'Wrong VPK name in result'}
         $window.UpdateLayout()
         if (!$ResultView.IsVisible -or !$BackButton.IsVisible -or !$Portrait.Source -or
             $OptionsScroll.VerticalOffset -le 0 -or $OptionsScroll.VerticalOffset -ne $OptionsScroll.ScrollableHeight) {

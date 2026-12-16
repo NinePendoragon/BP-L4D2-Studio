@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>BP Studio · 角色 MOD 冲突检查</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:820px;padding:38px 20px;background:#eff4fa;color:#192e4d;font:16px/1.8 "Microsoft YaHei UI",sans-serif}
+header{font-size:14px;color:#1c538b;font-weight:600;letter-spacing:1px}h1{margin:8px 0;font-size:28px}h2{font-size:19px;margin:0}
+section{padding:22px 25px;border:1px solid #d5e1f1;background:white;border-radius:16px;margin:18px 0}p{margin:7px 0}button{background:#2558cf;border:0;color:white;border-radius:9px;margin:10px 8px 6px 0;padding:10px 18px;font:inherit;font-weight:bold;cursor:pointer}button+button{background:#e9f0fb;color:#234879}small,footer{color:#4f6381;font-size:14px}ul{padding-left:20px;margin:5px 0}li{overflow-wrap:anywhere;margin-top:6px}
+.warn{color:#a53312}code{font:0.94em Consolas,monospace;color:#154c93;overflow-wrap:anywhere}
+</style>
+<header>BP STUDIO　/　求生之路 2</header>
+<h1>检查角色 MOD 是否冲突</h1>
+<p>只读取你选中的 VPK 文件索引，不上传、修改或删除文件。</p>
+<section><h2>选择正在使用的角色包</h2>
+<p>在游戏的 <code>left4dead2/addons</code> 中多选文件。创意工坊的包在 <code>addons/workshop</code>，可以分批添加。请对照游戏内「附加内容」，只选已启用的包和准备安装的新包。</p>
+<input type="file" id="pick" accept=".vpk" multiple hidden><button id="add">添加 VPK 并检查</button><button id="clear">清空列表</button>
+<p id="count" aria-live="polite">尚未选择文件</p><ul id="files"></ul></section>
+<section><h2>检查结果</h2><ul id="results" aria-live="polite"></ul>
+<p>发现冲突时先在游戏里停用其中一份，退出游戏后重启。旧的手动包可以移到游戏目录外备份。不要直接删除创意工坊文件。</p>
+<p>同房自选服可发 <code>!bpsync off</code> 先退出 BP 显示。若问题仍在，请服主检查其他换模插件。</p></section>
+<footer>只能发现已选文件中的常见冲突。无法读取服务器插件、实时加载顺序、未选的 MOD 或客户端启用状态。不同独立角色共用部分脚本，不能仅凭脚本同名判断冲突。</footer>
+<script>
+'use strict';
+async function inspect(file){
+ const head=new DataView(await file.slice(0,28).arrayBuffer());
+ const version=head.getUint32(4,true),size=head.getUint32(8,true),start=version===1?12:28;
+ if(head.getUint32(0,true)!==0x55aa1234||![1,2].includes(version)||size>16777216||size+start>file.size)throw Error('不支持的 VPK');
+ const tree=new Uint8Array(await file.slice(start,start+size).arrayBuffer()),view=new DataView(tree.buffer);
+ let i=0;const keys=new Set(),dec=new TextDecoder();
+ function word(){const end=tree.indexOf(0,i);if(end<0||end-i>1024)throw Error('索引损坏');const s=dec.decode(tree.subarray(i,end)).toLowerCase();i=end+1;return s;}
+ let ext,dir,stem,viewer=false,legacy=false,server=false,script=false;
+ while((ext=word()))while((dir=word()))while((stem=word())){
+  if(view.getUint16(i+16,true)!==65535)throw Error('索引损坏');
+  i+=18+view.getUint16(i+4,true);
+  const path=dir.replaceAll('\\','/')+'/'+stem+'.'+ext;
+  const slot=path.match(/^models\/survivors\/bpstudio_(\d\d)\.mdl$/);
+  if(slot){keys.add('独立编号 '+slot[1]);legacy=true;}
+  if(/^models\/survivors\/survivor_[a-z0-9_]+\.mdl$/.test(path)){
+   const code=stem.slice(9),roles={teenangst:'佐伊',producer:'罗雪儿',namvet:'比尔',biker:'弗朗西斯',coach:'教练',manager:'路易斯',mechanic:'艾利斯',gambler:'尼克'};
+   keys.add('原版替换 '+(roles[code]||code));
+  }
+  if(/^models\/survivors\/bp[a-z2-7]{9}\.mdl$/.test(path))viewer=true;
+  if(path==='scripts/vscripts/bpstudio/roster_rc17.nut')script=true;
+ }
+ if(i!==size)throw Error('索引长度不匹配');
+ if(viewer&&script)server=true;
+ if(viewer&&!server)keys.add('同房自选资源包');
+ return {name:file.name,keys:[...keys],legacy,server,viewer:viewer&&!server,script};
+}
+function check(items){
+ const warnings=[],groups=new Map();
+ for(const item of items){
+  if(item.error)warnings.push(item.name+' 无法读取，请核对是否为完整 VPK。');
+  if(item.server)warnings.push(item.name+' 是专服合并包，请从玩家端移走。');
+  for(const key of item.keys){if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item.name);}
+ }
+ for(const [key,names] of groups)if(names.length>1)warnings.push(key+' 同时有 '+names.length+' 份。请只启用一份，更新时保留服主当前版本。涉及 '+names.join('、'));
+ if(items.some(x=>x.viewer)&&items.some(x=>x.legacy||x.script))warnings.push('同时选中了同房自选资源和旧 BP 脚本包。进入同房自选服时建议只保留当前资源包。');
+ return warnings;
+}
+const pick=document.getElementById('pick'),items=[];
+function show(){
+ const files=document.getElementById('files'),results=document.getElementById('results');
+ function append(parent,s){const li=document.createElement('li');li.textContent=s;parent.append(li);}
+ files.replaceChildren();results.replaceChildren();
+ document.getElementById('count').textContent=items.length?'已检查 '+items.length+' 份文件':'尚未选择文件';
+ for(const f of items)append(files,f.name+'　'+(f.keys.join('、')||(f.error?'读取失败':f.server?'专服包':'未识别为已知角色包')));
+ const warnings=check(items);
+ results.className=warnings.length?'warn':'';
+ for(const text of warnings)append(results,text);
+ if(!warnings.length&&items.length)append(results,'已选文件中没有发现上述常见冲突。');
+}
+const add=document.getElementById('add'),clear=document.getElementById('clear');
+add.onclick=()=>pick.click();clear.onclick=()=>{items.length=0;show()};
+pick.onchange=async()=>{
+ add.disabled=clear.disabled=true;
+ for(const file of pick.files){
+  try{items.push(await inspect(file))}catch(e){items.push({name:file.name,keys:[],error:true})}
+ }
+ pick.value='';add.disabled=clear.disabled=false;show();
+};
+</script></html>

@@ -21,6 +21,35 @@ def display_name(value):
     if name and (len(name)>24 or not re.fullmatch(r'[\w .·\-]+',name) or name.isdecimal()):
         raise ValueError('角色名限 1–24 字，支持中英文、数字、空格和 _ . · -，不能全为数字')
     return name
+
+
+def filename_label(name,english='',encoding=None):
+    """Keep the in-game name separate from the optional portable file label."""
+    if english:
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,24}',english) or not re.search(r'[A-Za-z]',english):
+            raise ValueError('文件英文名限 1–24 位，请输入英文字母，可带数字、下划线或短横线。例如 QingLan')
+        return english
+    name=display_name(name)
+    if encoding:
+        try:
+            if name.encode(encoding).decode(encoding)==name:
+                return name
+        except UnicodeError:
+            pass
+        raise ValueError('本机 VPK 工具无法读取该角色名，请勾选「英文文件名」并填写英文名，或使用 --english-name QingLan')
+    return name
+
+
+def vpk_filename(role,label,number=None,*,server=False):
+    if number:
+        if not label:
+            raise ValueError('独立角色需要填写角色名')
+        return f'BP-{number:02}-{label}.vpk'
+    if server:
+        return f'BP-Server-{role}-{label}.vpk' if label else f'bp-server-{role.lower()}.vpk'
+    return f'BP-{role}-{label}.vpk' if label else f'BP-{role}.vpk'
+
+
 SCENES=json.loads((Path(__file__).resolve().parents[1]/'voice/scenes.json').read_text(encoding='utf8'))
 ROLES=('teenangst','namvet','biker','manager','producer','mechanic','gambler','coach')
 PICKUP_LINES=json.loads((Path(__file__).resolve().parents[1]/'voice/pickup-lines.json').read_text(encoding='utf8'))

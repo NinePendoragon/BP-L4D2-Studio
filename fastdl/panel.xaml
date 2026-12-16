@@ -1,0 +1,56 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Title="BP Studio · 专服分发" Background="#F3F6FB" Foreground="#182840" FontSize="14"
+ FontFamily="Segoe UI, Microsoft YaHei UI" Width="706" Height="694" MinWidth="640" MinHeight="640" WindowStartupLocation="CenterOwner">
+ <DockPanel>
+  <Border Background="#152747" Padding="23,15" DockPanel.Dock="Top">
+   <StackPanel>
+    <TextBlock Text="专服分发   /   同房自选" FontSize="20" FontWeight="SemiBold" Foreground="White"/>
+    <TextBlock Text="实验功能 · 同房自选需要 SourceMod 和 SafeProxy。只有服主需要安装扩展。" Margin="0,5,0,0" Foreground="#C1D7FF"/>
+   </StackPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" Background="White" Padding="22,14">
+   <StackPanel>
+    <TextBlock Name="DeliveryStatus" TextWrapping="Wrap" Foreground="#324E78" Text="只在本机生成文件。按输出目录里的「部署步骤.txt」上传，工坊不会连接服务器。"/>
+    <DockPanel Margin="0,12,0,0">
+     <Button Name="ExportDelivery" DockPanel.Dock="Right" Background="#265ADC" Foreground="White" Content="生成分发包" IsDefault="True"/>
+     <Button Name="RevealDelivery" DockPanel.Dock="Right" Content="打开输出目录" IsEnabled="False"/>
+     <ProgressBar Name="DeliveryProgress" Height="6" Foreground="#265ADC" Background="#E4EAF5" BorderThickness="0" Margin="0,0,12,0"/>
+    </DockPanel>
+   </StackPanel>
+  </Border>
+  <Border Background="White" Margin="20,14" Padding="16,14" BorderBrush="#DCE4F1" BorderThickness="1" CornerRadius="9">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Top">
+     <Button Name="AddPacks" DockPanel.Dock="Right" Content="添加 VPK"/>
+     <Button Name="RemovePacks" DockPanel.Dock="Right" Content="移除所选"/>
+     <TextBlock Text="1   选择本服的独立角色" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock DockPanel.Dock="Top" Text="支持多选，每个编号只留一份。BP Sync 后续更新只需改云服上的 models 文件夹。" Margin="0,6,0,8" Foreground="#526786"/>
+    <StackPanel DockPanel.Dock="Bottom">
+     <CheckBox Name="SendSounds" Content="包含动作语音（取消勾选可缩短首次进服时间）" IsChecked="True" Margin="0,12,0,16"/>
+     <DockPanel>
+      <TextBlock Text="2   玩家怎么同步" FontSize="16" FontWeight="SemiBold" Margin="0,0,16,0" VerticalAlignment="Center"/>
+      <ComboBox Name="DeliveryMode" SelectedIndex="0" Height="33" VerticalContentAlignment="Center">
+       <ComboBoxItem>BP Sync · 玩家助手自动更新（推荐）</ComboBoxItem>
+       <ComboBoxItem>同房自选 · 自愿下载一个资源包</ComboBoxItem>
+       <ComboBoxItem>同房自选 · 进服预下载，进图选显示</ComboBoxItem>
+       <ComboBoxItem>全员 FastDL · 沿用 RC19</ComboBoxItem>
+      </ComboBox>
+     </DockPanel>
+     <TextBlock Name="ModeHint" Margin="0,7,0,14" TextWrapping="Wrap" Foreground="#425E84"/>
+     <DockPanel>
+      <CheckBox Name="SameHost" DockPanel.Dock="Right" IsChecked="True" Content="Linux 云服同机提供下载" VerticalAlignment="Center"/>
+      <TextBlock Name="HostLabel" FontWeight="SemiBold" FontSize="16"/>
+     </DockPanel>
+     <TextBox Name="WebRoot" Margin="0,8,0,6"/>
+     <TextBlock Name="HostHint" TextWrapping="Wrap" Foreground="#526786"/>
+    </StackPanel>
+    <ListBox Name="PackList" SelectionMode="Extended" DisplayMemberPath="Name" BorderBrush="#C4CFE2" Padding="6,4">
+     <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+      <Setter Property="Padding" Value="4,3"/><Setter Property="ToolTip" Value="{Binding FullName}"/>
+     </Style></ListBox.ItemContainerStyle>
+    </ListBox>
+   </DockPanel>
+  </Border>
+ </DockPanel>
+</Window>

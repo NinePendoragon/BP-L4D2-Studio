@@ -19,3 +19,7 @@ __pycache__/
 *.npy
 .env
 /BP-L4D2-Studio.exe
+/sync/BP-Sync.exe
+*.pem
+/BP/
+/BP-Players.zip

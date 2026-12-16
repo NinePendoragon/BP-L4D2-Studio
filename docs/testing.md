@@ -1,4 +1,4 @@
-# RC17 开发与测试
+# RC21 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -16,10 +16,11 @@
 
 ```bat
 python tests\test_core.py
+python tests\test_fastdl.py
 python tests\scene_matrix.py "sq.exe"
 ```
 
-第二条命令中的 `sq.exe` 要换成 Squirrel 3.2 解释器的实际文件路径。
+第三条命令中的 `sq.exe` 要换成 Squirrel 3.2 解释器的实际文件路径。
 
 - 单元测试应以 `OK` 结束，覆盖模型处理、命名、语音路径隔离和缓存格式。
 - 选角模拟应先报告 32 个独立编号通过，再逐一报告 12 套音色通过。脚本模拟重名、翻页、恢复原模型、重生和同一底模的多人互动。可选的 `--audit` 指向有各音色 `lines.json` 的实测录音时长目录。
@@ -44,11 +45,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\launcher.ps1
 ```bat
 build.cmd --help
 build.cmd "character.blend" --number 9 --name "晴岚" --role Zoey --quality balanced --style toon --voice off
-build.cmd "character.blend" --role Zoey --quality balanced --style toon --voice off
+build.cmd "character.blend" --role Zoey --name "晴岚" --quality balanced --style toon --voice off
 build.cmd "character.blend" --role Coach --quality high --voice auto --friendly-fire
 ```
 
-检查新建的 `output` 子目录。09 号应只有一个两端共用的 `bp-character-09.vpk`。原版佐伊应有 `BP-Zoey.vpk`。教练若成功生成完整动作语音，还应有 `server/left4dead2/addons/bp-server-coach.vpk`。详情见[报告字段](reference.md#生成报告速查)。
+检查新建的 `output` 子目录。09 号应只有一个两端共用的 `BP-09-晴岚.vpk`。原版佐伊应有 `BP-Zoey-晴岚.vpk`。教练若成功生成完整动作语音，还应有 `server/left4dead2/addons/bp-server-coach.vpk`。详情见[报告字段](reference.md#生成报告速查)。
+
+给独立 09 号命令加上 `--english-name QingLan` 时应生成 `BP-09-QingLan.vpk`，游戏内仍显示「晴岚」。未填名字的原版替换保留原来的文件名。
 
 ### 骨架与动作
 
@@ -70,7 +73,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 | `tests/bank.py` | 12 套音色的动作事件与录音选择，需先运行 `setup-voice.cmd` |
 | `tests/verify_combined.py` | 原版替换模式的完整包与精简专服包，包括音频、脚本、缓存和 SHA-256 |
 
-运行最后一项前，生成佐伊（女声 04）和教练（女声 01），两份都开启头像和完整动作语音。使用空目录 `work/rc17/fixture`，也可通过 `BP_L4D2_FIXTURE` 另指定空目录。
+运行最后一项前，生成佐伊（女声 04）和教练（女声 01），两份都开启头像和完整动作语音。使用空目录 `work/rc18/fixture`，也可通过 `BP_L4D2_FIXTURE` 另指定空目录。
 
 验证完成后进入该目录，用 Squirrel 3.2 运行 `sq ../../../tests/events.nut`，自选目录时相应修改脚本路径。应看到 9、12、16、24、32 人各一行 `Expanded team OK`，最后一行以 `PASS` 开头。检查是否出现脚本错误，不能只看退出码。
 
@@ -82,9 +85,20 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 4. 换成独立专服重复以上步骤，再启用常用扩位插件。记录地图、人数、已装角色包数、`roster`、`banks` 和 `precached`。超过四个语音库时检查 `reduced banks`。
 5. 单测和离线模拟不能确认服务器人数上限。实测报告应写明游戏模式、扩位插件版本和客户端是否装齐相同文件。
 
+## 验证专服分发
+
+同房自选插件另需从 [SafeProxy 1.2.0](https://github.com/Mikusch/safeproxy/tree/1.2.0/include) 获取 safeproxy.inc，放入 SourceMod 1.12 SDK 的 scripting/include。复制 bp_fastdl.sp 和 bp_view.sp 到 scripting，运行 `spcomp64.exe -iinclude -E -obp_view.smx bp_view.sp`，将结果放回 fastdl。分发目录只安装一种插件，文件名统一为 bp_fastdl.smx。自选下载时网页包只能有资源、声音缓存和 addoninfo，专服的选角脚本不应调用 SetModel。请按[同房检查步骤](../TRIAL.md#玩家进服和更新)做三人实测。
+
+以下为全员 FastDL 回归步骤。
+
+1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
+2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
+3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
+4. 协议兼容性仍需实机验证。RC21 脚本沿用 RC17 命名空间，日志版本是预期行为。
+
 ## 打包
 
-先编译启动器，然后执行 `python tests/release.py`。输出的 ZIP 和 SHA-256 校验文件位于 `release`。打包脚本按清单收集文件并清空默认路径。不要把工作目录、存档、配置或测试素材打进发布包。
+先依次运行 `launcher/build.cmd` 和 `sync/build.cmd` 编译启动器与玩家助手，然后执行 `python tests/release.py`。输出的 ZIP 和 SHA-256 校验文件位于 `release`。打包脚本按清单收集文件并清空默认路径。不要把工作目录、存档、配置或测试素材打进发布包。
 
 <details>
 <summary>历史数据 · RC1 两份模型的离线结果</summary>
@@ -104,3 +118,11 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 已知的几何交叉包括宽袖与手臂的 20 个面、短下装与腿的 34 个面，以及短装替换佐伊时前伸的 2 个袖胸相交面。计数包含衣物内层及接缝。实际动作、联机触发、语音缓存、帧率和功耗尚未全面实机验证。
 
 </details>
+
+## BP Sync
+
+使用 Windows 的 .NET Framework 4.8 编译器，在项目根目录运行 sync/build.cmd。分发包包括 C# 源码、助手、Linux 端源码和专服插件。重新编译 SourcePawn 时使用 SourceMod 1.12 和 SafeProxy 1.2.0 的 include。
+
+在隔离的 Linux 测试目录创建 left4dead2/addons/sourcemod/plugins，将生成的 BP 放在 left4dead2 同级。按部署说明生成清单。只在回环地址测试下载时可在 BP 目录用 Python 导入 src/sync_server.py 并传入 Service(ROOT,("127.0.0.1",port))，在玩家资料的测试副本同步替换 IP。禁止将私钥放入玩家包。确认除 manifest 和清单内哈希外的路径无法下载。
+
+检查首次、重复和中断重试、签名不符、缓存损坏、重复编号、旧包改名、同名用户文件保护、原版进入和上一版回退。真实联机另需验证 Steam 连接、换图、三人不同视角、音效与其他换模插件。

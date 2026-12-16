@@ -44,7 +44,7 @@
 ### 排查动作没有声音
 
 1. **看生成结果**　打开 `report.json`。只有模型的包没有动作音。若有 `audio_error`，先解决组件或本机资源配置问题。若有 `audio.action_warning`，查看缺失的是哪些录音。
-2. **看房主或专服日志**　开图后搜索 `[BPStudio]`。应看到 `RC17 director listening=true`。看不到时检查服务器是否装了正确的 VPK，是否混有旧版脚本。可暂时移走其他使用 `mapspawn_addon.nut` 或 `director_base_addon.nut` 的 MOD 再试。
+2. **看房主或专服日志**　RC21 沿用 RC17 的游戏脚本。　开图后搜索 `[BPStudio]`。应看到 `RC17 director listening=true`。看不到时检查服务器是否装了正确的 VPK，是否混有旧版脚本。可暂时移走其他使用 `mapspawn_addon.nut` 或 `director_base_addon.nut` 的 MOD 再试。
 3. **看名单**　若服务器允许脚本命令，在房主或专服控制台运行 `script BPStudioAudioRC17.status()`。例如只装了两个独立包，且只给其中一人配音，预期是 `roster=2`、`banks=1`。两份都是纯模型则 `banks=0` 正常。
 4. **看播放请求**　选有声音的角色，成功服用一次止痛药。看到 `emit=pills` 表示脚本已请求播放。此时仍无声，核对玩家端是否启用了与服务器同批生成的包。
 5. **单独试听**　如已生成肾上腺素语音，可用下表分开检查。若本地能听到、服务器请求却听不到，记录双方日志和包版本。
@@ -61,7 +61,7 @@
 
 | 字段 | 用途 |
 | --- | --- |
-| `number`、`display_name`、`filename` | 核对角色编号、名字和输出文件 |
+| `number`、`display_name`、`english_name`、`filename` | 核对角色编号、游戏显示名、可选英文名和输出文件 |
 | `server.path`、`server.sha256` | 核对要上传的文件及校验值。独立角色的 `server.shared` 为真，表示两端用同一个 VPK |
 | `server_error` | 原版替换的专服包生成失败，玩家完整包仍保留 |
 | `audio.actions.lines` | 互动语音的文件与采样帧数，最多 46 项用途 |

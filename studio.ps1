@@ -15,6 +15,9 @@ $Survivor.SelectedIndex = 0
 [void]$CharacterNumber.Items.Add('原版替换')
 foreach ($n in 1..32) { [void]$CharacterNumber.Items.Add(('独立角色 {0:00} 号' -f $n)) }
 $CharacterNumber.SelectedIndex = 0
+$UseEnglishName.Add_Checked({ $EnglishRow.Visibility = 'Visible'; Update-StudioLayout })
+$UseEnglishName.Add_Unchecked({ $EnglishRow.Visibility = 'Collapsed'; Update-StudioLayout })
+$CharacterName.Add_TextChanged({ $EnglishName.Clear() })
 $voices = @('auto','off')
 [void]$Voice.Items.Add('跟随存档音色')
 [void]$Voice.Items.Add('仅生成模型包')
@@ -51,7 +54,7 @@ function Update-StudioLayout {
     }
     $Form.Margin = if ($compact) { '24,4' } else { '24,10' }
     foreach ($card in $ImportArea,$ModelSection,$VoiceSection,$Results) {
-        $card.Padding = if ($compact) { '20,3' } else { '20,9' }
+        $card.Padding = if ($compact -or $UseEnglishName.IsChecked) { '20,3' } else { '20,9' }
     }
     $Portrait.Height = [Math]::Max(180, $window.ActualHeight - 341)
 }
@@ -91,6 +94,9 @@ function Select-StudioFolder($box) {
         if ($picker.ShowDialog() -eq 'OK') { $box.Text = $picker.SelectedPath }
     } finally { $picker.Dispose() }
 }
+
+. (Join-Path $PSScriptRoot 'fastdl\panel.ps1')
+$FastDLButton.Add_Click({ Show-FastDL })
 
 function Show-StudioPaths([switch]$CheckOnly) {
     [xml]$xml = Get-Content -LiteralPath "$PSScriptRoot\settings.xaml" -Raw -Encoding UTF8
@@ -290,7 +296,7 @@ function Toggle-Controls([bool]$enabled) {
     $VoiceGain.IsEnabled = $enabled -and $Voice.SelectedIndex -ne 1
     $Icons.IsEnabled = $Arms.IsEnabled = $enabled -and $CharacterNumber.SelectedIndex -eq 0
     $Actions.IsEnabled = $FriendlyFire.IsEnabled = $VoiceGain.IsEnabled -and $Arms.IsEnabled
-    foreach ($control in $Browse,$Voice,$Survivor,$Quality,$Shading,$CharacterName,$CharacterNumber,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
+    foreach ($control in $Browse,$FastDLButton,$Voice,$Survivor,$Quality,$Shading,$CharacterName,$CharacterNumber,$UseEnglishName,$EnglishName,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
 }
 function Show-Result([string]$path) {
     $script:outDir = $path
@@ -332,19 +338,20 @@ function Show-Result([string]$path) {
     $script:portraitVisibility = $IconStrip.Visibility
     $Progress.Value=100
     $Status.ToolTip = $null
-    $Status.Text = "已生成 BP-$($report.role).vpk"
+    $filename = if ($report.filename) { $report.filename } else { "BP-$($report.role).vpk" }
+    $Status.Text = "已生成 $filename"
     if ($report.audio.actions) { $Status.Text += " · 含动作语音，替换 $($report.audio.files) 条，静音 $($report.audio.muted) 条" }
     elseif ($report.audio) { $Status.Text += "，已合并语音 +$($report.audio.gain_db) dB，替换 $($report.audio.files) 条，保留 $(@($report.audio.kept_original).Count) 条" }
     if ($report.compact_mesh) { $Status.Text += " · 第三人称已减面，保留 $($report.texture)" }
     elseif ($report.requested_quality) { $Status.Text += "。顶点超限，已切换为轻量模式" }
     if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
-    if ($report.audio.action_warning) { $Status.Text = "已生成 BP-$($report.role).vpk。$($report.audio.action_warning)" }
+    if ($report.audio.action_warning) { $Status.Text = "已生成 $filename。$($report.audio.action_warning)" }
     if ($report.number) {
-        $Status.Text = "已生成 $($report.display_name) · $($report.filename) · 两端安装后输入 !bp $($report.number)"
+        $Status.Text = "已生成 $filename · 两端安装后输入 !bp $($report.number)"
         if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
         elseif ($report.audio.action_warning) { $Status.Text += "。$($report.audio.action_warning)" }
-    } elseif ($report.server) { $Status.Text += '。专服包在 server 目录，本地开房只用完整包' }
-    if ($report.server_error) { $Status.Text = "已保留玩家完整包。专服包生成失败，$($report.server_error)" }
+    } elseif ($report.server) { $Status.Text += "。专服包在 server 目录，文件名为 $([IO.Path]::GetFileName($report.server.path))" }
+    if ($report.server_error) { $Status.Text = "已保留 $filename。专服包生成失败，$($report.server_error)" }
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
 }
@@ -387,11 +394,26 @@ function Start-StudioBuild {
         if ($displayName -and ($displayName -notmatch '^[\p{L}\p{N}_ .·-]+$' -or $displayName -match '^\d+$')) {
             throw '角色名可用中英文、数字、空格和 _ . · -，不能全为数字。'
         }
+        $englishNameValue = ''
+        $encoding = [Text.Encoding]::Default
+        if (!$UseEnglishName.IsChecked -and $encoding.GetString($encoding.GetBytes($displayName)) -cne $displayName) {
+            $UseEnglishName.IsChecked = $true
+            [void]$EnglishName.Focus()
+            throw '本机无法读取这个中文文件名。请填写文件英文名，例如 QingLan。游戏里的角色名会保留。'
+        }
+        if ($UseEnglishName.IsChecked) {
+            $englishNameValue = $EnglishName.Text.Trim()
+            if ($englishNameValue -cnotmatch '^[A-Za-z0-9_-]{1,24}$' -or $englishNameValue -cnotmatch '[A-Za-z]') {
+                [void]$EnglishName.Focus()
+                throw '请填写文件英文名，例如 QingLan。可带数字、下划线和短横线，最长 24 位。'
+            }
+        }
         $script:result = $null
         $arg = '-u "'+$PSScriptRoot+'\src\build.py"'
         $arg += ' "'+$Blend.ToolTip+'" --quality '+$preset
         $arg += ' --style ' + @('toon','base')[$Shading.SelectedIndex]
         if ($displayName) { $arg += ' --name="' + $displayName + '"' }
+        if ($englishNameValue) { $arg += ' --english-name=' + $englishNameValue }
         if ($CharacterNumber.SelectedIndex -gt 0) { $arg += ' --number ' + $CharacterNumber.SelectedIndex }
         if (!$ClothFit.IsChecked) { $arg += ' --no-clothing-fit' }
         if (!$Arms.IsChecked) { $arg += ' --no-arms' }

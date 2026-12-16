@@ -20,6 +20,30 @@ from source import body_frame, humanoid
 
 
 class ExportTests(unittest.TestCase):
+    def test_vpk_filenames(self):
+        filename=actions.vpk_filename
+        name=actions.filename_label('  晴岚  ',encoding='gbk')
+        self.assertEqual(filename('Zoey',name,9),'BP-09-晴岚.vpk')
+        self.assertEqual(filename('Zoey','星遥',10,server=True),'BP-10-星遥.vpk')
+        self.assertEqual(filename('Zoey',name),'BP-Zoey-晴岚.vpk')
+        self.assertEqual(filename('Zoey',name,server=True),'BP-Server-Zoey-晴岚.vpk')
+        self.assertEqual(filename('Zoey',''),'BP-Zoey.vpk')
+        self.assertEqual(filename('Zoey','',server=True),'bp-server-zoey.vpk')
+        self.assertEqual(len({filename('Zoey',name,i) for i in range(1,33)}),32)
+        with self.assertRaises(ValueError):
+            filename('Zoey','',1)
+
+    def test_english_filename_fallback(self):
+        for name,encoding in [('晴岚','cp1252'),('𠀋','gbk')]:
+            with self.assertRaisesRegex(ValueError,'英文文件名'):
+                actions.filename_label(name,encoding=encoding)
+            label=actions.filename_label(name,'QingLan',encoding=encoding)
+            self.assertEqual(actions.vpk_filename('Zoey',label,9),'BP-09-QingLan.vpk')
+            self.assertEqual(actions.vpk_filename('Zoey',label,server=True),'BP-Server-Zoey-QingLan.vpk')
+        for invalid in ('a/b','a\\b','a.vpk','晴岚','123','A'*25,'-_-','A B'):
+            with self.assertRaises(ValueError):
+                actions.filename_label('晴岚',invalid)
+
     def test_numbered_names_and_model_only(self):
         self.assertEqual(actions.display_name('  晴岚   Moon  '),'晴岚 Moon')
         for invalid in ('9','../x','a"b','a\\b','x'*25,'!bp'):

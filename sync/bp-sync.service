@@ -1,0 +1,15 @@
+[Unit]
+Description=BP Sync asset downloads
+After=network.target
+
+[Service]
+WorkingDirectory=%h/BP
+ExecStart=/bin/sh ./serve.sh
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=default.target
