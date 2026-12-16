@@ -1,29 +1,93 @@
-# 测试与复现
+# RC17 开发与测试
 
-## 不依赖游戏的检查
+只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
-使用 Python 3.11 与 NumPy，运行 `python tests/test_core.py`。合成网格测试覆盖头颈等比变换、宽袖表面积、左右对称性、相交计数、亮部保护和倒地血条预留区域。
+## 先选需要验证的部分
 
-Windows 下运行 `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\gui.ps1` 检查 WPF 控件、下拉菜单、画质提示和窗口布局。该检查覆盖默认、紧凑和最小窗口下的控件布局与固定进度栏。追加 `-ResultPath "output/已有结果目录名"` 可复查自动定位、全身与手臂预览切换、姿势检查及返回设置。该检查不会生成模型。
+| 目标 | 所需环境 |
+| --- | --- |
+| [验证模型处理逻辑](#离线测试) | Python 3.11、NumPy |
+| [验证选角与语音事件](#离线测试) | Python 3.11、Squirrel 3.2 命令行解释器 |
+| [检查窗口和启动器](#窗口和启动器) | Windows PowerShell 5.1、64 位 .NET Framework 4.8 |
+| [生成真实 VPK](#命令行生成) | 已保存工坊路径、Blender 4.4、L4D2、Authoring Tools、完整模型 |
+| [验证多人联机](#联机检查清单) | 两个游戏客户端、本地房间或独立专服 |
 
-运行 `launcher\build.cmd` 后执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\launcher.ps1`。测试会从其他工作目录打开应用，检查主窗口、GUI 子系统和子进程，随后关闭该次启动的窗口。传入 `-Root` 和解压目录可复测试用包。
+## 离线测试
 
-## 使用自己的模型复测
+```bat
+python tests\test_core.py
+python tests\scene_matrix.py "sq.exe"
+```
 
-请先在界面保存路径。以下命令在 Windows 命令提示符中运行。模板和动作检查使用本机安装的 SDK，在项目内的临时目录编译。
+第二条命令中的 `sq.exe` 要换成 Squirrel 3.2 解释器的实际文件路径。
+
+- 单元测试应以 `OK` 结束，覆盖模型处理、命名、语音路径隔离和缓存格式。
+- 选角模拟应先报告 32 个独立编号通过，再逐一报告 12 套音色通过。脚本模拟重名、翻页、恢复原模型、重生和同一底模的多人互动。可选的 `--audit` 指向有各音色 `lines.json` 的实测录音时长目录。
+- 这些测试能确认脚本给哪个实体发出了播放请求。游戏里能否看到模型、听到声音，需另做联机检查。
+
+## 窗口和启动器
+
+从源码运行时，先用 `launcher\build.cmd` 编译 `BP-L4D2-Studio.exe`。发行 ZIP 已含启动器，可跳过编译。
+
+```bat
+launcher\build.cmd
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\gui.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\launcher.ps1
+```
+
+界面测试会切换窗口尺寸和角色模式，检查控件、画质提示和语音选项。可追加 `-ResultPath "output\已有结果目录名"` 验证预览和返回设置。启动器测试会打开并关闭自己启动的窗口，检查是否只有一个可见窗口。可追加 `-Root "解压目录"` 测试试用包。
+
+## 命令行生成
+
+先打开工坊，按[路径设置](../TRIAL.md#设置路径)保存路径。把示例文件名换成本机模型。第一条查看参数，第二条生成独立 09 号，第三条生成原版佐伊替换。最后一条需要已安装语音组件。
+
+```bat
+build.cmd --help
+build.cmd "character.blend" --number 9 --name "晴岚" --role Zoey --quality balanced --style toon --voice off
+build.cmd "character.blend" --role Zoey --quality balanced --style toon --voice off
+build.cmd "character.blend" --role Coach --quality high --voice auto --friendly-fire
+```
+
+检查新建的 `output` 子目录。09 号应只有一个两端共用的 `bp-character-09.vpk`。原版佐伊应有 `BP-Zoey.vpk`。教练若成功生成完整动作语音，还应有 `server/left4dead2/addons/bp-server-coach.vpk`。详情见[报告字段](reference.md#生成报告速查)。
+
+### 骨架与动作
 
 ```bat
 tests\standalone.cmd
 tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --report work\motion.json
 ```
 
-第一条检查界面、路径设置、音色编号、八种骨架和头像路径。第二条从指定模型烘焙网格，依次检查八名幸存者。可将并行度降为 1。若要完整复测，请分别选择宽袖长裙、短上衣短裤等不同服装，在固定动作和视角下比较。
+第一条检查界面、路径、骨架和头像映射。第二条编译八名幸存者。分别用宽袖长裙和短装对照绑定、跨步、下蹲、前伸、屈肘抬膝及救援姿势。几何交叉计数包含内层和接缝，仍需检查画面。
 
-## 超清档手部检查
+### 手臂、音色与成品
 
-配置好环境后，用 Blender 的 Python 运行 `tests/verify_arms.py character.blend --high` 编译八名幸存者的第一人称手臂，检查骨架、法线与权重。已有烘焙缓存时可把模型参数换成 `mesh0.npz`。运行 `tests/verify_hands.py mesh0.npz "游戏根目录" Zoey` 对比普通和超清手部的静态、屈腕、伸腕及弯指姿势。程序仅统计非相邻三角面的严格相交，接触和共面重叠不计入，不能代替实机检查。
+以下 Python 脚本需要 Blender 自带的 Python 和工坊环境。先在项目根目录运行 `call env.cmd`，再在同一命令提示符中设置 `BP_BLENDER`、`L4D2_ROOT`，音频测试另设 `BP_PAK_DIR`。路径值与工坊设置一致。直接调用 Python 不会自动读取 `paths.local.json`。
 
-## 1.0 RC1 的离线结果
+| 脚本与参数 | 检查内容 |
+| --- | --- |
+| `tests/verify_arms.py character.blend --high` | 八种第一人称手臂的骨架、法线和权重。也可传入烘焙后的 `mesh0.npz` |
+| `tests/verify_hands.py mesh0.npz "游戏根目录" Zoey` | 普通和超清手部的静态、屈腕、伸腕及弯指姿势 |
+| `tests/bank.py` | 12 套音色的动作事件与录音选择，需先运行 `setup-voice.cmd` |
+| `tests/verify_combined.py` | 原版替换模式的完整包与精简专服包，包括音频、脚本、缓存和 SHA-256 |
+
+运行最后一项前，生成佐伊（女声 04）和教练（女声 01），两份都开启头像和完整动作语音。使用空目录 `work/rc17/fixture`，也可通过 `BP_L4D2_FIXTURE` 另指定空目录。
+
+验证完成后进入该目录，用 Squirrel 3.2 运行 `sq ../../../tests/events.nut`，自选目录时相应修改脚本路径。应看到 9、12、16、24、32 人各一行 `Expanded team OK`，最后一行以 `PASS` 开头。检查是否出现脚本错误，不能只看退出码。
+
+## 联机检查清单
+
+1. 先让两名玩家和房主装同一批 09、10 号独立包，使用两个不同模型和同一动作骨架。用原版地图开房，各自选角再互换，确认队友视角中的变化。
+2. 给两份包选不同音色，测试递药、吃药、获救、同时倒地。记录双方听到的声音和房主日志。可参考[语音排查](reference.md#排查动作没有声音)。
+3. 换图、死亡重生、接管机器人、断线重连后分别检查当前外观。验证 `!bp 0` 能恢复。不要把换图后仍保持选择作为通过条件。
+4. 换成独立专服重复以上步骤，再启用常用扩位插件。记录地图、人数、已装角色包数、`roster`、`banks` 和 `precached`。超过四个语音库时检查 `reduced banks`。
+5. 单测和离线模拟不能确认服务器人数上限。实测报告应写明游戏模式、扩位插件版本和客户端是否装齐相同文件。
+
+## 打包
+
+先编译启动器，然后执行 `python tests/release.py`。输出的 ZIP 和 SHA-256 校验文件位于 `release`。打包脚本按清单收集文件并清空默认路径。不要把工作目录、存档、配置或测试素材打进发布包。
+
+<details>
+<summary>历史数据 · RC1 两份模型的离线结果</summary>
 
 两份本地样本各完成八个目标的身体和第一人称手臂编译，覆盖绑定、跨步、下蹲、前伸、屈肘抬膝五种姿势。样本不随项目提供。
 
@@ -39,28 +103,4 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 
 已知的几何交叉包括宽袖与手臂的 20 个面、短下装与腿的 34 个面，以及短装替换佐伊时前伸的 2 个袖胸相交面。计数包含衣物内层及接缝。实际动作、联机触发、语音缓存、帧率和功耗尚未全面实机验证。
 
-## 打包
-
-在源码根目录执行 `python tests/release.py`，生成仅包含运行所需源码和试用指南的 ZIP 及 SHA256 文件。脚本按文件清单打包，清空默认安装路径。不要压缩整个开发目录。
-
-## RC17 动作语音回归
-
-先按试用指南完成语音组件安装，在已配置本机资源和工具路径的环境下，用 Blender 的 Python 运行 `tests/bank.py`，检查 12 套音色的击杀、通关、短呼救、道歉、饮料两段原声、感谢、鞠躬欢迎语音、21 个火系技能事件和 14 个拾取语音片段。在本机生成佐伊（女声 04）和教练（女声 01）各一个带完整动作语音的新包。配置游戏路径后用 Blender Python 执行 `tests/verify_combined.py`，从实际 VPK 校验声音、缓存和脚本。使用空的 `work/rc17/fixture` 目录以免混入旧文件。也可用环境变量 `BP_L4D2_FIXTURE` 指定其他空目录。进入该目录后，用 Squirrel 3.2 运行 `sq ../../../tests/events.nut`，检查末尾的 PASS，不能只看退出码。
-
-测试会模拟连续两次模式初始化清空回调表、每次加载两套角色包，检查安全屋第 20、60、100、140 秒及延迟跳过、击杀归属和普通感染者排除、通关去重、持续遇险每 5 秒呼救、队友施救与自行脱困、离开重置、多人错开、回合重开，止痛药服用者身份和重复事件、误伤道歉的发声者与 5 秒冷却、自伤和感染者排除，以及电击器成功事件与施救者身份、四种拾取映射、通用句轮换、重复事件抑制、全部六组火系语音、缺组时不回退至旧大招、监听恢复、无重复发声、角色匹配、冷却和手动试听。离线测试仅验证脚本发出了正确的声音请求。实际客户端播放请按试用指南检查。
-
-## 全角色互动模拟
-
-用 Python 运行 `python tests/scene_matrix.py /path/to/sq`，指定本机的 Squirrel 3.2 可执行文件。无需游戏资产。程序针对每套音色生成八个角色的临时脚本清单，用模拟时长测试互换递药、递送事件去重、治疗中断、复活应答、赞美、状态变化、失去队友、同屋距离、角色离场和单包回退。可选参数 `--audit` 指向本地时长检查目录，每个音色子目录的 `lines.json` 用互动键映射到事件名、录音编号、相对音频路径、采样帧数和摘要组成的数组。真实音频提取和成包校验仍需单独运行。
-
-实机建议在同版本本地房主下先仅启用一个包，再启用两种不同音色的角色包。交换递药和救援双方，确认接收方说感谢。中断电击不应出现欢迎语音。观察安全屋内近距离等待和离开后的应答取消。核查第三方脚本兼容性、开图预缓存、多人语音重叠和听感。
-
-## 专服和重复角色
-
-`verify_combined.py` 逐个比对专服和玩家 VPK 的脚本、动作 WAV 和声音缓存，核对两边的 SHA256，排除专服包中的原版对白替换和模型。用这两份包提取的脚本运行 `events.nut`，应看到 9、12、16、24、32 人各一行 `Expanded team OK` 和最后的 PASS。模拟交替复用两种模型，直接记录播放目标实体，验证同角色吃药、误伤、错开呼救、获救、掉线重进、通关和安全屋轮换。模拟人数不代表游戏或扩位插件允许的连接上限。
-
-实际专服需要另外核对 VPK 挂载、地图初始化、客户端声音缓存和扩位插件的模型分配。建议先在一张原版地图用相同角色的两名玩家互相递药，再在多人房间切图并用 `script BPStudioAudioRC17.status()` 复查匹配数。
-
-## 独立角色
-
-`tests/scene_matrix.py` 同时模拟 32 个独立编号和 32 个相同底模的玩家，包括一个无音色的模型、中文重名、翻页、按名字选择、无效指令、换回原模型和重生。检查控制台首行的独立角色 PASS。实机时可分别生成 09、10 号，选择两份不同的 .blend 和同一动作骨架，给房主和所有玩家启用两个 VPK。两人分别选角，互换、递药、恢复原版，检查其他人视角中的外观与声音归属。安装超过四个语音库时，检查 `reduced banks` 与 `precached` 日志，确认主要动作仍可播放。未验证具体服务器的连接上限。
+</details>
