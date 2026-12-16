@@ -1,28 +1,36 @@
 # BP L4D2 Studio
 
-把 BP Character Studio 导出的角色转换为《求生之路 2》幸存者 MOD。在 Windows 上选择本地模型和替换目标，生成一个包含角色、手臂、头像及可选语音的 VPK。
+**L4D2 MOD 工坊（BP L4D2 Studio）是《蓝色协议》Blender 角色导出器 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。**
 
-**[下载 Windows 试用版 1.0 RC4](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/tag/v1.0.0-rc.4)** · [安装与试用指南](TRIAL.md) · [测试方法](docs/testing.md)
+请先用 BP Character Studio 将角色导出为完整的 `.blend` 文件。工坊会把这个文件转换为《求生之路 2》幸存者 MOD，将角色模型、第一人称手臂、头像及可选语音打包为一个 VPK。
 
-![BP L4D2 Studio 主界面](docs/studio.png)
+**[下载 BP Character Studio 导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases)** · [独立版 1.0 RC4](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/tag/v1.0.0-rc.4) · [试用指南](TRIAL.md) · [测试方法](docs/testing.md)
 
-## 从 BP Character Studio 打开
+## 在导出器中启用工坊（推荐）
 
-在支持插件的导出器里，打开「插件」，勾选「L4D2 MOD 工坊」并应用。若已安装旧版，请先关闭工坊，在「插件」中点击「检查插件更新」，再选择更新到 1.0.0-rc.4。
+支持插件的 BP Character Studio 已随包提供工坊，默认未启用，无需单独下载。
 
-在「导出结果」选择一个 `.blend`，点击「发送到 L4D2 MOD 工坊」。工坊会显示选中的文件名，悬停可查看完整路径。首次使用请检查右上角的「路径设置」。
+1. 打开导出器右上角的「插件」，勾选「L4D2 MOD 工坊」，点击「应用选择」。
+2. 导出角色后，在「导出结果」中选中对应的 `.blend`，点击「发送到 L4D2 MOD 工坊」。
+3. 首次使用时，打开工坊右上角的「路径设置」，选择 Blender 4.4 和《求生之路 2》根目录。
 
-生成完成后界面自动滚到「生成结果」。点击「返回设置」可继续调整选项，已有结果仍可向下滚动查看。更换模型会清空当前预览，已生成的文件仍保留在输出目录中。
+如果已安装旧版工坊，请先关闭工坊窗口，再到导出器的「插件」中点击「检查插件更新」。
 
-## 开始使用（独立版）
+![L4D2 MOD 工坊主界面](docs/studio.png)
 
-1. 准备 Windows 64 位、Blender 4.4、《求生之路 2》和 Steam 工具库中的 Left 4 Dead 2 Authoring Tools。
-2. 将 RC4 试用包完整解压。双击 `BP-L4D2-Studio.exe`，在「路径设置」里选择 Blender 和游戏根目录。只做模型时可以留空语音资源路径。
-3. 拖入带有绑定数据和打包贴图的 `.blend`，选择八名幸存者中的一名。首次建议用「精细 · 2048」「三渲二 · 色板烘焙」和「仅生成模型包」。
-4. 点击「生成 MOD」。完成后检查放大预览、手臂和姿势，再打开输出目录。每次生成都会单独保存，不会自动安装。
-5. 退出游戏，移走同一角色的旧替换包，再把生成的 VPK 放入 `left4dead2/addons`。进入游戏后在附加内容里启用。移走该 VPK 即可撤销。
+## 已有导出的模型（独立版）
 
-需要由 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 导出的完整角色文件，包含 Character、骨架、控制数据和 bp_appearance。转换时无需运行原导出器。
+独立版同样依赖 BP Character Studio 导出的完整 `.blend`，需要保留 `Character` 网格、骨架、控制数据、打包贴图和 `bp_appearance`。已有该文件时，转换期间无需运行导出器。
+
+完整解压 RC4 试用包，双击 `BP-L4D2-Studio.exe`，在「路径设置」中选择 Blender 和游戏根目录，然后将模型拖入工坊。只做模型时可以留空语音资源路径。
+
+## 生成和安装 MOD
+
+两种启动方式都需要 Windows 64 位、Blender 4.4、《求生之路 2》和 Steam 工具库中的 Left 4 Dead 2 Authoring Tools。
+
+1. 选择要替换的幸存者。首次建议用「精细 · 2048」「三渲二 · 色板烘焙」和「仅生成模型包」。
+2. 点击「生成 MOD」。完成后，工坊会自动滚到「生成结果」，可查看全身、手臂和姿势检查。点击「返回设置」可继续调整，每次生成的文件都会单独保存。
+3. 点击「打开输出目录」找到 VPK。退出游戏，移走同一角色的旧替换包，再把生成的 VPK 放入 `left4dead2/addons`。进入游戏后在附加内容里启用。移走该 VPK 即可撤销。
 
 ## Windows 启动方式
 
