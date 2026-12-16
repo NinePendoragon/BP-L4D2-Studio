@@ -1,4 +1,4 @@
-# RC21 开发与测试
+# RC23 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -94,7 +94,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
 2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
 3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
-4. 协议兼容性仍需实机验证。RC21 脚本沿用 RC17 命名空间，日志版本是预期行为。
+4. 协议兼容性仍需实机验证。RC23 脚本沿用 RC17 命名空间，日志版本是预期行为。
 
 ## 打包
 

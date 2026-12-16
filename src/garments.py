@@ -207,3 +207,26 @@ def bend_weights(data,weights):
     if rear.any():
         smooth_fabric(data,out,coat,.98*coat*ramp((-height-.01)/.26)*ramp((depth+.02)/.18))
     return out
+
+
+def groups(data):
+    # Separate the clothing from skin and hosiery using the original mesh materials.
+    slots=[s.lower() for s in data['material_names']]
+    faces=data['faces']
+    names=list(data['names'])
+    arm=[i for i,k in enumerate(names) if k.endswith(('Hand','LowerArm','UpperArm','Proximal','Intermediate','Distal'))]
+    influence=data['weights'][:,arm].sum(1)[faces].mean(1)
+    def select(fn):
+        return np.array([fn(s) for s in slots])[data['material_ids']]
+    upper=select(lambda s:'_bdu_' in s)
+    lower=select(lambda s:'_bdl_' in s)
+    skin=select(lambda s:'_skin_' in s or '_socks' in s)
+    joints=dict(zip(names,data['joints']))
+    centre=joints['Chest']
+    height=max(joints['Neck'][2]-centre[2],1e-6)
+    x,y,z=((data['xyz'][faces].mean(1)-centre)/height).T
+    chest=upper & (influence<.25) & (np.abs(x)<.86) & (y<-.20) & (z>-.38) & (z<.89)
+    return dict(bodice=chest & ~skin,chest_skin=chest & skin,chest=chest,
+                sleeve=upper & ~skin & (influence>.65),
+                arm=upper & skin & (influence>.65),
+                pants=lower & ~skin,leg=lower & skin,lower=lower)

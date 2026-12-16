@@ -19,11 +19,11 @@ import actions
 import arms
 import motion
 import portraits
-from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame
+from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, exposed_shoulders
 from audio import build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.21'
+VERSION='1.0.0-rc.23'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -203,7 +203,10 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
     for level in range(3):
         with np.load(folder/f'mesh{level}.npz') as archive:
             data=dict(archive)
-        fitted=fit(data,bones,adjust_clothing)
+        if level==0:
+            # A sparse LOD can lose a small skin patch. Keep the same fit at all distances.
+            exposed=exposed_shoulders(data)
+        fitted=fit(data,bones,adjust_clothing,exposed=exposed)
         kinds.update(write_mesh(folder/f'model{level}.smd',data,bones,*fitted))
         if level==0:
             src=dict(zip(data['names'],data['joints']))

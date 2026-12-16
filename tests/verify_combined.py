@@ -39,7 +39,7 @@ def audit(folder,game,fixture):
     report=json.loads((folder/'report.json').read_text(encoding='utf8'))
     slot=report['slot']
     voice=report['audio']
-    assert report['version'] in ('1.0.0-rc.17','1.0.0-rc.18','1.0.0-rc.19','1.0.0-rc.20','1.0.0-rc.21') and voice['integrated'] and not voice['kept_original']
+    assert report['version'] in ('1.0.0-rc.17','1.0.0-rc.18','1.0.0-rc.19','1.0.0-rc.20','1.0.0-rc.21','1.0.0-rc.22','1.0.0-rc.23') and voice['integrated'] and not voice['kept_original']
     groups=voice['actions']
     assert 'ult' not in groups and 'ult_jobs' not in voice
     assert voice['fire_skills']=={key:count*3 for key,(_,count) in FIRE_SKILLS.items()}
@@ -170,7 +170,7 @@ if __name__=='__main__':
     for role in ('Zoey','Coach'):
         for report in sorted((ROOT/'output').glob('*-'+role+'/report.json'),reverse=True):
             r=json.loads(report.read_text(encoding='utf8'))
-            if r.get('version') in ('1.0.0-rc.17','1.0.0-rc.18','1.0.0-rc.19','1.0.0-rc.20','1.0.0-rc.21') and (r.get('audio') or {}).get('actions'):
+            if r.get('version') in ('1.0.0-rc.17','1.0.0-rc.18','1.0.0-rc.19','1.0.0-rc.20','1.0.0-rc.21','1.0.0-rc.22','1.0.0-rc.23') and (r.get('audio') or {}).get('actions'):
                 audit(report.parent,game,fixture)
                 break
         else:

@@ -16,7 +16,7 @@ from garments import adjust
 from motion import intersects
 from palette import protect_highlights
 from portraits import incap_panel
-from source import body_frame, humanoid
+from source import body_frame, humanoid, rotation, shoulder_rotation, exposed_shoulders
 
 
 class ExportTests(unittest.TestCase):
@@ -276,6 +276,28 @@ class ExportTests(unittest.TestCase):
         # Material boundaries must not grow unmatched midpoints.
         out=smooth_skin(xyz,faces,uv,slots,weights,normals,np.array([True,False]))
         np.testing.assert_array_equal(out[1],faces)
+
+    def test_shoulder_frame_preserves_arm_radius(self):
+        torso=rotation(np.array([0,0,1]),np.array([0,.07,1]))
+        for sign in (-1,1):
+            arm=rotation(np.array([sign,0,0]),np.array([sign*.31,-.05,-.95]))
+            frames=shoulder_rotation(torso,arm,np.linspace(0,1,21))
+            np.testing.assert_allclose(frames[0],torso,atol=1e-7)
+            np.testing.assert_allclose(frames[-1],arm,atol=1e-7)
+            np.testing.assert_allclose(np.linalg.det(frames),1,atol=1e-7)
+            for axis in np.eye(3):
+                np.testing.assert_allclose(np.linalg.norm(frames@axis,axis=1),1,atol=1e-7)
+
+    def test_upper_arm_skin_excludes_sleeves_and_forearms(self):
+        data=dict(names=['LeftUpperArm','LeftLowerArm','RightUpperArm','RightLowerArm'],
+                  joints=np.array([[1.,0,1],[2.,0,1],[-1.,0,1],[-2.,0,1]]),
+                  material_names=['M_CH_skin_F000_bdu_000','M_CH_F000_bdu_jpn_002'],
+                  faces=np.arange(9).reshape(3,3),material_ids=np.array([0,1,0]),
+                  xyz=np.repeat([[1.2,0,1],[-1.2,0,1],[-1.8,0,1]],3,axis=0),
+                  weights=np.repeat(np.eye(4)[[0,2,2]],3,axis=0))
+        self.assertEqual(exposed_shoulders(data),{'Left'})
+        data['material_ids'][0]=1
+        self.assertEqual(exposed_shoulders(data),set())
 
     def test_uniform_frame(self):
         src = {k: np.array(v, float) for k, v in dict(

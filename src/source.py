@@ -130,7 +130,40 @@ def body_frame(src,dst):
     return scale,rot,origin
 
 
-def fit(data,bones,adjust_clothing=True):
+def shoulder_rotation(body, arm, influence):
+    """Closest rigid rotation to each blended torso / upper arm frame."""
+    blend=body+influence[:,None,None]*(arm-body)
+    # Linear interpolation shrinks both axes across the bend. Project back
+    # to a rotation without changing the mesh's skin weights or bone pivots.
+    left,_,right=np.linalg.svd(blend)
+    return left@right
+
+
+def exposed_shoulders(data):
+    """Choose the arm fit from upper-body skin, not from sleeve decorations."""
+    if 'material_names' not in data:
+        return set()
+    skin=np.array(['_skin_' in m.lower() and '_bdu_' in m.lower() for m in data['material_names']])
+    faces=data['faces'][skin[data['material_ids']]]
+    exposed=set()
+    names=list(data['names'])
+    for side in ('Left','Right'):
+        arm=names.index(side+'UpperArm')
+        pivot=data['joints'][arm]
+        axis=data['joints'][names.index(side+'LowerArm')]-pivot
+        # A bare patch near the shoulder uses the volume-preserving fit.
+        # Keep the established chest clearance on fully covered wide sleeves.
+        centers=data['xyz'][faces].mean(axis=1)
+        along=((centers-pivot)@axis)/max(axis@axis,1e-12)
+        weight=data['weights'][faces,arm].mean(axis=1)
+        if np.any((along>0)&(along<.5)&(weight>.65)):
+            exposed.add(side)
+    return exposed
+
+
+def fit(data,bones,adjust_clothing=True,*,exposed=None):
+    if exposed is None:
+        exposed=exposed_shoulders(data)
     names=list(data['names'])
     links=humanoid()
     ids=np.array([bones[links[k]][0] for k in names])
@@ -140,6 +173,10 @@ def fit(data,bones,adjust_clothing=True):
     scale,body,origin=body_frame(src,dst)
     base=(points-src['Hips'])@body.T*scale+origin
     xyz=base.copy()
+    if exposed and adjust_clothing:
+        # Use the same material / arm influence boundaries as the pose probes.
+        sleeve=np.zeros(len(points),bool)
+        sleeve[data['faces'][garments.groups(data)['sleeve']]]=True
     R=np.tile(body,(len(points),1,1))
     for side in ('Left','Right'):
         for part,end in [('UpperArm','LowerArm'),('LowerArm','Hand'),('UpperLeg','LowerLeg'),('LowerLeg','Foot')]:
@@ -151,6 +188,25 @@ def fit(data,bones,adjust_clothing=True):
             weight=w[:,names.index(name),None]
             xyz+=weight*((points-src[name])@m.T+dst[name]-base)
             R+=weight[:,:,None]*(r-body)
+            if part=='UpperArm' and side in exposed:
+                # Apply the rotational correction about the BP pivot only.
+                # Keep the target socket, bone length and elbow blend intact.
+                partial=(weight[:,0]>.001)&(weight[:,0]<.999)&(w[:,names.index(child)]<.001)
+                if partial.any():
+                    frames=shoulder_rotation(body,r,weight[partial,0])
+                    change=frames-(body+weight[partial,:,None]*(r-body))
+                    xyz[partial]+=scale*np.einsum('ijk,ik->ij',change,points[partial]-src[name])
+                    R[partial]+=change
+                if adjust_clothing:
+                    # Small radial clearance for snug cuffs and straps over
+                    # exposed skin. Fade to zero at the shoulder and elbow.
+                    local=data['xyz']-src[name]
+                    along=(local@u)/np.linalg.norm(a)
+                    radial=local-np.outer(local@u,u)
+                    radius=np.linalg.norm(radial,axis=1)/np.linalg.norm(a)
+                    snug=sleeve*garments.ramp((data['weights'][:,names.index(name)]-.45)/.45)
+                    snug*=garments.ramp((.23-radius)/.07)*garments.ramp((.65-along)/.24)
+                    xyz+=(radial@r.T)*(.03*np.linalg.norm(b)/np.linalg.norm(a))*snug[:,None]
         if adjust_clothing:
             # Leave space between the upper arm and bodice in the lowered pose.
             # Taper at both ends so the shoulder seam and wrist stay attached.
@@ -159,7 +215,9 @@ def fit(data,bones,adjust_clothing=True):
             if abs(span)>1e-6:
                 t=(data['xyz'][:,0]-shoulder[0])/span
                 m=w[:,names.index(side+'LowerArm')]+w[:,names.index(side+'UpperArm')]
-                offset=garments.ramp((t+.10)/.52)*garments.ramp((1.82-t)/.86)*garments.ramp(m/.65)
+                # Avoid an abrupt outward bend halfway down an exposed arm.
+                rise=garments.ramp(t/.86) if side in exposed else garments.ramp((t+.10)/.52)
+                offset=rise*garments.ramp((1.82-t)/.86)*garments.ramp(m/.65)
                 long_sleeve=np.count_nonzero((t>.5)&(t<1.6)&(m>.4)&
                                              (data['xyz'][:,2]<shoulder[2]-.6*abs(span)))>=6
                 narrow=abs(dst[side+'UpperArm'][0])<.51*abs(span)*scale

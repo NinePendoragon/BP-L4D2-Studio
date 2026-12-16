@@ -234,6 +234,7 @@ def convert_rig(body):
     obj.matrix_world = world
     obj.modifiers.new("Skin", "ARMATURE").object = rig
     set_t_pose(obj, rig)
+    restore_glove_tips(obj, rig)
     verify_skin(obj, rig)
     return obj, rig
 
@@ -263,6 +264,62 @@ def set_t_pose(obj, rig):
     bpy.ops.object.mode_set(mode="OBJECT")
     obj.modifiers.new("Skin", "ARMATURE").object = rig
     bpy.context.view_layer.update()
+
+
+def restore_glove_tips(obj, rig):
+    """Split rigid glove tips at existing distal pivots in the converted T-pose."""
+    bones = rig.data.bones
+    groups = obj.vertex_groups
+    # A few gloves keep a complete skeleton while the middle segment drives
+    # the entire fingertip. Preserve any authored distal or helper weights.
+    by_group = defaultdict(list)
+    for v in obj.data.vertices:
+        for g in v.groups:
+            if g.weight > 0:
+                by_group[g.group].append((v.index, g.weight))
+    glove_slots = {i for i, m in enumerate(obj.data.materials) if m and '_glv_' in m.name.lower()}
+    if not glove_slots:
+        return
+    glove = {i for face in obj.data.polygons if face.material_index in glove_slots for i in face.vertices}
+    to_rig = rig.matrix_world.inverted() @ obj.matrix_world
+    for side in ('Left', 'Right'):
+        for digit in ('Thumb', 'Index', 'Middle', 'Ring', 'Little'):
+            middle = side + digit + 'Intermediate'
+            tip = side + digit + 'Distal'
+            joint = bones.get(tip)
+            source = groups.get(middle)
+            if not joint or not source or not joint.parent or joint.parent.name != middle:
+                continue
+            if any(b.name in groups and by_group[groups[b.name].index]
+                   for b in [joint, *joint.children_recursive]):
+                continue
+            origin = joint.parent.head_local
+            axis = joint.head_local - origin
+            if axis.length_squared < 1e-12:
+                continue
+            changes = []
+            for index, weight in by_group[source.index]:
+                if index not in glove or weight < .5:
+                    continue
+                delta = to_rig @ obj.data.vertices[index].co - origin
+                t = delta.dot(axis) / axis.length_squared
+                if not .65 < t < 3 or (delta - t * axis).length_squared > axis.length_squared:
+                    continue
+                # Smoothly share the bend across both sides of the joint.
+                fraction = min(1., (t - .65) / .7)
+                fraction = fraction * fraction * (3 - 2 * fraction)
+                changes.append((index, weight, fraction))
+            # Do not invent a tip on a truncated mesh or an isolated stray vertex.
+            if sum(f == 1. for _, _, f in changes) < 3:
+                continue
+            target = groups.get(tip) or groups.new(name=tip)
+            for index, weight, fraction in changes:
+                if fraction == 1.:
+                    source.remove([index])
+                else:
+                    source.add([index], weight * (1. - fraction), 'REPLACE')
+                target.add([index], weight * fraction, 'REPLACE')
+            print(f"Restored {tip} glove weights: {len(changes)} vertices", flush=True)
 
 
 def verify_skin(obj, rig):
@@ -301,7 +358,7 @@ def verify_skin(obj, rig):
         samples = [(i, sum(w for g, w in row if g in indices)) for i, row in enumerate(weights)]
         samples = [(i, w) for i, w in samples if w > 0.01]
         if not samples:
-            raise ValueError(f"No skin follows {name}")
+            raise ValueError(f"骨骼 {name} 没有绑定可用顶点，请检查模型蒙皮或换用其他手套。")
         world = obj.matrix_world.copy()
         rest = joint.matrix.copy()
         original = joint.matrix_basis.copy()

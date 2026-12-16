@@ -2,7 +2,9 @@
 
 这是 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。它把导出器生成的 `.blend` 模型做成《求生之路 2》能加载的 `.vpk` 角色包。
 
-**RC21 新增 [BP Sync](TRIAL.md#专服自动分发)（试用）。** Linux 服主在「专服分发」填公网 IP，生成后照「部署步骤.txt」上传 BP。只把 **BP-Players.zip** 发给玩家。以后更新角色，在服主目录运行 `sh bp_reload` 并重启游戏服。
+**RC23 改善了露肩角色的上臂变形，修复了部分手套引起的烘焙失败。** 用原来的 `.blend` 重新生成 VPK 即可，无需勾选「包含游戏动作包」。[查看升级步骤](TRIAL.md#升级工坊)
+
+**[BP Sync](TRIAL.md#专服自动分发)（试用）。** Linux 服主在「专服分发」填公网 IP，生成后照「部署步骤.txt」上传 BP。只把 **BP-Players.zip** 发给玩家。以后更新角色，在服主目录运行 `sh bp_reload` 并重启游戏服。
 
 **收到 BP-Players.zip？** 完整解压，退出游戏，打开 BP-Sync.exe 选「同步并进入游戏」。进图发 `!bpsync` 开启，再发 `!bp` 选角。想保留原版可直接连接。[玩家操作图解](TRIAL.md#玩家只用看这三步)
 
@@ -15,7 +17,7 @@
 | 你想做什么 | 从这里开始 |
 | --- | --- |
 | 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [导出模型并打开工坊](TRIAL.md#打开工坊) |
-| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC21 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.21/BP-L4D2-Studio-1.0.0-rc.21-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
+| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC23 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.23/BP-L4D2-Studio-1.0.0-rc.23-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
 | 给本地房间或云服装独立角色 | [房主、玩家和服主各装什么](TRIAL.md#安装独立角色) |
 | 让所有佐伊自动换成一个外观，连手臂和头像一起换 | [原版替换](TRIAL.md#原版替换) |
 | 升级旧版、加语音或排查问题 | [升级工坊](TRIAL.md#升级工坊) · [加语音](TRIAL.md#可选语音) · [按现象排查](TRIAL.md#按现象排查) |
@@ -31,7 +33,7 @@
 
 [查看完整图文步骤](TRIAL.md) · [直接看工坊设置示例](docs/studio.png)
 
-独立角色保留原版手臂、头像、对白和玩家昵称。RC21 支持 01–32 号，人数上限由服务器决定。已做离线模拟，实际联机与扩位插件兼容性仍待验证。
+独立角色保留原版手臂、头像、对白和玩家昵称。RC23 支持 01–32 号，人数上限由服务器决定。已做离线模拟，实际联机与扩位插件兼容性仍待验证。
 
 ## 下载和反馈
 
