@@ -1,4 +1,5 @@
 """Compare local first-person rigs and optionally compile a supplied character for all eight slots."""
+import argparse
 import shutil
 import struct
 import sys
@@ -25,6 +26,8 @@ def inspect(folder,meta):
     weights=rows[:,:12].copy().view('<f4')
     assert np.allclose(weights.sum(1),1,atol=.0001) and (weights>=0).all()
     assert rows[:,15].min()>=1 and rows[:,15].max()<=3
+    normals=rows[:,28:40].copy().view('<f4')
+    assert np.isfinite(normals).all() and np.allclose(np.linalg.norm(normals,axis=1),1,atol=.002)
     active=set(rows[:,12:15][weights>.001])
     rig=arms.skeleton(model.read_bytes())
     links=humanoid()
@@ -39,28 +42,36 @@ def inspect(folder,meta):
 
 
 def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('source',nargs='?',type=Path)
+    parser.add_argument('--high',action='store_true')
+    args=parser.parse_args()
+    high=args.high
     refs=read_files(GAME,[arms.model_name(role) for role in ROLES])
     assert len(refs)==8
     (ROOT/'work').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT/'work') as tmp:
         folder=Path(tmp)
-        if len(sys.argv)>1:
-            src=Path(sys.argv[1]).resolve()
+        if args.source:
+            src=args.source.resolve()
             if src.suffix=='.npz':
                 shutil.copyfile(src,folder/'mesh0.npz')
+                full=src.with_name('hands-source.npz')
+                if high and full.exists():
+                    shutil.copyfile(full,folder/full.name)
             else:
-                blender(folder,'bake','low','toon',blend=src)
+                blender(folder,'bake','high' if high else 'low','toon','hands',blend=src)
             (folder/'game').mkdir()
             shutil.copyfile(GAME/'left4dead2/gameinfo.txt',folder/'game/gameinfo.txt')
         for role in ROLES:
             ref=refs[arms.model_name(role)]
             rig=arms.skeleton(ref)
             print(role,len(rig),'bind nodes')
-            if len(sys.argv)>1:
-                info=arms.compile_arms(GAME,folder,role,BIN/'studiomdl.exe',run,ref)
+            if args.source:
+                info=arms.compile_arms(GAME,folder,role,BIN/'studiomdl.exe',run,ref,high=high)
                 inspect(folder,info)
                 print(info,flush=True)
-    print('Passed all 8 first-person skeleton checks'+(' and hand mesh compilations.' if len(sys.argv)>1 else '.'))
+    print('Passed all 8 first-person skeleton checks'+(' and hand mesh compilations.' if args.source else '.'))
 
 
 if __name__=='__main__':

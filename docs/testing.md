@@ -4,7 +4,9 @@
 
 使用 Python 3.11 与 NumPy，运行 `python tests/test_core.py`。合成网格测试覆盖头颈等比变换、宽袖表面积、左右对称性、相交计数、亮部保护和倒地血条预留区域。
 
-Windows 下运行 `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\gui.ps1` 检查 WPF 控件、下拉菜单、画质提示和窗口布局。该检查不会生成模型。
+Windows 下运行 `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\gui.ps1` 检查 WPF 控件、下拉菜单、画质提示和窗口布局。该检查覆盖默认、紧凑和最小窗口下的控件布局与固定进度栏。追加 `-ResultPath "output/已有结果目录名"` 可复查自动定位、全身与手臂预览切换、姿势检查及返回设置。该检查不会生成模型。
+
+运行 `launcher\build.cmd` 后执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\launcher.ps1`。测试会从其他工作目录打开应用，检查主窗口、GUI 子系统和子进程，随后关闭该次启动的窗口。传入 `-Root` 和解压目录可复测试用包。
 
 ## 使用自己的模型复测
 
@@ -16,6 +18,10 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 ```
 
 第一条检查界面、路径设置、音色编号、八种骨架和头像路径。第二条从指定模型烘焙网格，依次检查八名幸存者。可将并行度降为 1。若要完整复测，请分别选择宽袖长裙、短上衣短裤等不同服装，在固定动作和视角下比较。
+
+## 超清档手部检查
+
+配置好环境后，用 Blender 的 Python 运行 `tests/verify_arms.py character.blend --high` 编译八名幸存者的第一人称手臂，检查骨架、法线与权重。已有烘焙缓存时可把模型参数换成 `mesh0.npz`。运行 `tests/verify_hands.py mesh0.npz "游戏根目录" Zoey` 对比普通和超清手部的静态、屈腕、伸腕及弯指姿势。程序仅统计非相邻三角面的严格相交，接触和共面重叠不计入，不能代替实机检查。
 
 ## 1.0 RC1 的离线结果
 

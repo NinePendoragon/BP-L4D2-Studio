@@ -45,13 +45,16 @@ def test(role,folder,meshdir,compile_rig,refs):
     if compile_rig:
         for i in range(3):
             shutil.copyfile(meshdir/f'mesh{i}.npz',folder/f'mesh{i}.npz')
+        high=(meshdir/'mesh.json').exists() and json.loads((meshdir/'mesh.json').read_text())['texture']==4096
+        if high and (meshdir/'hands-source.npz').exists():
+            shutil.copyfile(meshdir/'hands-source.npz',folder/'hands-source.npz')
         compile_model(folder,role)
         assert json.loads((folder/'motion.json').read_text())==row['after']
         bodies=folder/'game/models/survivors'
         row['model']=inspect(role,bones,bodies)
         mdl=(bodies/('survivor_'+ROLES[role]+'.mdl')).read_bytes()
         row['model']['animations']=check_role(GAME,role,mdl)
-        row['arms']=arms.compile_arms(GAME,folder,role,BIN/'studiomdl.exe',run,refs[arms.model_name(role)])
+        row['arms']=arms.compile_arms(GAME,folder,role,BIN/'studiomdl.exe',run,refs[arms.model_name(role)],high=high)
         inspect_hands(folder,row['arms'])
     return row
 
@@ -73,7 +76,7 @@ def main():
         if args.model.is_dir():
             meshdir=args.model.resolve()
         else:
-            blender(meshdir,'bake',args.quality,'toon',blend=args.model.resolve())
+            blender(meshdir,'bake',args.quality,'toon','hands',blend=args.model.resolve())
         def check(role):
             with tempfile.TemporaryDirectory(dir=temp) as stage:
                 return test(role,Path(stage),meshdir,args.compile,refs)

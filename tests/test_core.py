@@ -7,6 +7,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
+from arms import smooth_skin, split_corners
 from garments import adjust
 from motion import intersects
 from palette import protect_highlights
@@ -15,6 +16,42 @@ from source import body_frame, humanoid
 
 
 class ExportTests(unittest.TestCase):
+    def test_glove_edge_patterns(self):
+        active=(np.arange(8)[:,None] & (1<<np.arange(3)))>0
+        parent,indices=split_corners(active)
+        np.testing.assert_array_equal(np.bincount(parent),1+active.sum(1))
+        corners=np.array([[0.,0.],[1.,0.],[0.,1.],[.5,0.],[.5,.5],[0.,.5]])
+        a,b,c=corners[indices].transpose(1,0,2)
+        area=(b-a)[:,0]*(c-a)[:,1]-(b-a)[:,1]*(c-a)[:,0]
+        self.assertTrue((area>0).all())
+        np.testing.assert_allclose(np.bincount(parent,weights=area),1.)
+        for i,enabled in enumerate(active):
+            mids=indices[parent==i]
+            np.testing.assert_array_equal(np.unique(mids[mids>=3])-3,np.flatnonzero(enabled))
+
+    def test_first_person_shared_edge_and_separate_uvs(self):
+        # The diagonal crosses two UV charts but must have just one bone mix.
+        xyz=np.array([[0,0,0],[1,0,0],[1,1,0],[0,1,0]],float)
+        faces=np.array([[0,1,2],[2,3,0]])
+        uv=xyz[faces,:2]*.4
+        uv[1]+=.6
+        slots=np.array(['body','body'])
+        weights=np.array([[1.,0.],[1.,0.],[0.,1.],[0.,1.]])
+        normals=np.zeros((2,3,3))
+        out=smooth_skin(xyz,faces,uv,slots,weights,normals,np.array([True,True]))
+        p,f,tex,kinds,w,n=out
+        self.assertEqual((len(p),len(f),len(kinds)),(9,8,8))
+        np.testing.assert_allclose(p[:4],xyz)
+        np.testing.assert_allclose(n[:,:,2],1.)
+        np.testing.assert_allclose(w.sum(1),1.)
+        diag=np.flatnonzero((p==[.5,.5,0.]).all(1))
+        self.assertEqual(len(diag),1)
+        np.testing.assert_allclose(w[diag[0]],[.5,.5])
+        np.testing.assert_allclose(np.unique(tex[f==diag[0]],axis=0),[[.2,.2],[.8,.8]])
+        # Material boundaries must not grow unmatched midpoints.
+        out=smooth_skin(xyz,faces,uv,slots,weights,normals,np.array([True,False]))
+        np.testing.assert_array_equal(out[1],faces)
+
     def test_uniform_frame(self):
         src = {k: np.array(v, float) for k, v in dict(
             Hips=[0,0,.8], Neck=[0,-.04,1.2], Head=[0,-.05,1.3],

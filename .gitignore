@@ -18,3 +18,4 @@ __pycache__/
 *.npz
 *.npy
 .env
+/BP-L4D2-Studio.exe

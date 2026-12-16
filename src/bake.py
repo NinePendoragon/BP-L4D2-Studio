@@ -381,7 +381,7 @@ def reuse_detail(dest):
 def main():
     folder, preset, *options = sys.argv[sys.argv.index("--")+1:]
     style = options[0] if options else "toon"
-    reduced='compact' in options
+    reduced='compact' in options or 'tight' in options
     dest = Path(folder).resolve()
     scene = bpy.context.scene
     body = bpy.data.objects.get("Character")
@@ -393,6 +393,8 @@ def main():
     obj,rig = character.convert_rig(body)
     if preset!='low':
         budgets=[36000,13000,6000] if reduced else [50000,12500,5500]
+    if 'tight' in options:
+        budgets=[22000,10000,5000]
     ink=head_ink(obj,rig) if preset!='low' and style=='toon' and not reduced else None
     removed = character.remove_outline(obj)
     print("Packing atlas",size,flush=True)
@@ -404,7 +406,27 @@ def main():
     if count>budgets[0]:
         # A non-decimated hull over a collapsed surface can leak through.
         ink=None
+    # A compact third-person fallback must not simplify fingers in close-up.
+    if preset=='high' and 'hands' in options and count>budgets[0]:
+        geometry(obj,rig,dest,kinds,'Hands',1.)
+        (dest/'meshHands.npz').replace(dest/'hands-source.npz')
     counts = [geometry(obj,rig,dest,kinds,i,min(1,b/count),ink if i==0 else None) for i,b in enumerate(budgets)]
+    # Estimate the split vertex count across all three LODs before running
+    # the compiler. Dense outfits can exceed the shared limit even at 36k.
+    # Reuse the current bake and full hand source, only rebuild body geometry.
+    if preset=='high' and count>budgets[0] and not reduced:
+        total=0
+        for level in range(3):
+            with np.load(dest/f'mesh{level}.npz') as data:
+                corners=np.column_stack((data['faces'].ravel(),data['uv'].reshape(-1,2).round(7),
+                                         data['normals'].reshape(-1,3).round(6)))
+                total+=len(np.unique(corners,axis=0))
+        if total>64000:
+            reduced=True
+            ratio=max(.48, min(.92,58000/total))
+            budgets=[int(b*ratio) for b in budgets]
+            print('Dense body: estimated split vertices',total,'new budgets',budgets,flush=True)
+            counts=[geometry(obj,rig,dest,kinds,i,b/count) for i,b in enumerate(budgets)]
     triangles, markers = zip(*counts)
     if preset!='low' and not reduced and count<=budgets[0]:
         triangles=(triangles[0],reuse_detail(dest),triangles[2])

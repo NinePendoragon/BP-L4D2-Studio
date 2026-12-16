@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+from worker import run_tool
 import sys
 import tempfile
 import zlib
@@ -23,7 +24,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame
 from audio import build_voice, voice_code, reaction
 from stock import read_files
 
-VERSION='1.0.0-rc.1'
+VERSION='1.0.0-rc.4'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -38,7 +39,7 @@ def progress(percent, text):
 def run(folder,command,label,timeout=420):
     log=folder/(label+'.log')
     with log.open('wb') as out:
-        proc=subprocess.run(command,cwd=folder,stdout=out,stderr=subprocess.STDOUT,timeout=timeout)
+        proc=run_tool(command,cwd=folder,stdout=out,stderr=subprocess.STDOUT,timeout=timeout)
     if proc.returncode:
         lines=log.read_bytes().decode('utf8','replace').splitlines()
         cause=[s for s in lines if 'ERROR:' in s or 'Error:' in s or 'Exception:' in s]
@@ -246,6 +247,7 @@ def stage_model(folder,role,kinds,icons=True,first_person=None):
         raise ValueError('模型与网格、碰撞文件的版本不一致')
     if first_person:
         arms.include(folder,addon,first_person)
+        kinds=sorted(set(kinds).union(first_person['materials']))
     info=materials(folder,addon,slot,kinds)
     info['animations']=check_role(GAME,role,mdl)
     info['arms']=first_person
@@ -290,23 +292,27 @@ def build_model(args,stage,out):
         if not p.is_file():
             raise FileNotFoundError(str(p))
     progress(5,'读取模型、恢复绑定姿势并烘焙图集')
-    blender(stage,'bake',args.quality,args.style,blend=blend)
+    hands=['hands'] if args.arms and args.quality=='high' else []
+    blender(stage,'bake',args.quality,args.style,*hands,blend=blend)
     meta=json.loads((stage/'mesh.json').read_text())
     meta.update(role=args.role,quality=args.quality,source=blend.name)
     progress(36,'适配 '+args.role+' 骨架和三档 LOD')
-    for retry in ('compact','low',None):
+    retries=('compact','low',None)
+    if args.quality=='high':
+        retries=('tight',None) if meta['compact_mesh'] else ('compact','tight',None)
+    for retry in retries:
         try:
             kinds=compile_model(stage,args.role,args.clothing)
             break
         except RuntimeError as exc:
             if not retry or args.quality=='low' or 'too many verts' not in str(exc).lower():
                 raise
-            # Keep the requested texture size before falling back to low.
-            quality=args.quality if retry=='compact' else 'low'
-            progress(38,'顶点超限，保留贴图精度并精简模型' if retry=='compact' else '顶点仍超限，切换轻量模式')
+            # High detail always retains its atlas and separate hand geometry.
+            quality='low' if retry=='low' else args.quality
+            progress(38,'顶点超限，保留贴图精度并精简模型' if retry!='low' else '顶点仍超限，切换轻量模式')
             stage=stage/retry
             stage.mkdir()
-            blender(stage,'bake',quality,args.style,retry,blend=blend)
+            blender(stage,'bake',quality,args.style,retry,*hands,blend=blend)
             meta=json.loads((stage/'mesh.json').read_text())
             meta.update(role=args.role,quality=quality,requested_quality=args.quality,source=blend.name)
     meta['clothing_adjusted']=args.clothing
@@ -315,9 +321,11 @@ def build_model(args,stage,out):
     first_person=None
     if args.arms:
         progress(58,'适配第一人称手臂和手指')
-        first_person=arms.compile_arms(GAME,stage,args.role,BIN/'studiomdl.exe',run)
+        first_person=arms.compile_arms(GAME,stage,args.role,BIN/'studiomdl.exe',run,
+                                       high=meta['quality']=='high')
     progress(65,'生成角色与头像预览' if args.icons else '生成角色预览')
-    blender(stage,'preview',out/'preview.png','icons' if args.icons else 'model',*(['arms'] if first_person else []))
+    blender(stage,'preview',out/'preview.png','icons' if args.icons else 'model',*(['arms'] if first_person else []),
+            *(['detail'] if first_person and first_person['high_detail'] else []))
     progress(72,'转换材质并验证角色资源')
     meta['model']=stage_model(stage,args.role,kinds,args.icons,first_person)
     meta['audio']=None

@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 import json
 import re
-import subprocess
+from worker import run_tool
 import wave
 
 LOADER=Path('scripts/vscripts/mapspawn_addon.nut')
@@ -71,7 +71,7 @@ def action_banks(addon,slot,entries,gain,amplify,check_pcm,fmt):
             name=f'bpstudio/{slot}/{action}_{group}_{len(clips):02d}.wav'
             dest=addon/'sound'/name
             dest.parent.mkdir(parents=True,exist_ok=True)
-            subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-i',wav,'-ar','44100','-ac','1',
+            run_tool(['ffmpeg','-nostdin','-v','error','-y','-i',wav,'-ar','44100','-ac','1',
                             '-c:a','pcm_s16le','-bitexact',dest],check=True,timeout=20)
             amplify(dest,gain)
             check_pcm(dest,(44100,1,2,fmt(dest)[3]))

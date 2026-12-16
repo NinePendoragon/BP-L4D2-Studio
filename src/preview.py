@@ -67,6 +67,9 @@ s.collection.objects.link(ob)
 s.camera=ob
 ob.location=Vector((0,-180, (data["xyz"][:,2].min()+data["xyz"][:,2].max())/2))
 ob.rotation_euler=(1.57079633,0,0)
+# Only the Studio cutouts use alpha. Keep the portrait and pose backdrops.
+s.render.film_transparent=True
+s.render.image_settings.color_mode='RGBA'
 s.render.resolution_x=620
 s.render.resolution_y=930
 s.render.resolution_percentage=100
@@ -88,6 +91,7 @@ def backdrop():
 
 
 def portraits():
+    s.render.film_transparent=False
     if (folder/'portrait-source.tga').is_file():
         portrait=bpy.data.images.load(str(folder/'portrait-source.tga'))
         portrait.alpha_mode='CHANNEL_PACKED'
@@ -144,6 +148,7 @@ def portraits():
 
 
 def render_poses():
+    s.render.film_transparent=False
     # Rigid three-quarter views of the already skinned test poses.
     shapes=[]
     for key,angle in zip(('stride','crouch','reach','flex'),(-42,49,-36,43)):
@@ -196,8 +201,10 @@ if 'arms' in args[2:]:
     load_geometry(mesh,arms)
     s.cycles.samples=8
     s.render.image_settings.file_format='PNG'
-    s.render.resolution_x=960
-    s.render.resolution_y=640
+    s.render.film_transparent=True
+    zoom=2 if 'detail' in args[2:] else 1
+    s.render.resolution_x=960*zoom
+    s.render.resolution_y=640*zoom
     ob.location=Vector((0,-180,0))
     ob.rotation_euler=(1.57079633,0,0)
     cam.ortho_scale=max(np.ptp(xyz[:,0])*1.08,np.max(np.abs(xyz[:,2]))*3.15)

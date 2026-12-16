@@ -5,6 +5,7 @@ import os
 import json
 import re
 import subprocess
+from worker import run_tool
 import wave
 import numpy as np
 import actions
@@ -50,7 +51,7 @@ def extract(folder, code):
     helper=ROOT/'voice/bin/Release/net10.0/BPVoice.dll'
     if not helper.exists():
         raise FileNotFoundError("请先运行 setup-voice.cmd 安装语音组件")
-    r=subprocess.run(["dotnet",helper,pak_dir,folder,code],input=token+"\n",text=True,
+    r=run_tool(["dotnet",helper,pak_dir,folder,code],input=token+"\n",text=True,
                      stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=180)
     if r.returncode:
         raise RuntimeError(f"未能定位 {code} 的日语资源，检查游戏包版本和本机 FModel 配置")
@@ -204,7 +205,7 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
         if event not in EVENTS.values() and not (full and event in actions.ACTION_EVENTS):
             continue
         wav=src.with_suffix('.wav')
-        subprocess.run(["vgmstream-cli.exe","-o",wav,src],check=True,stdout=subprocess.DEVNULL,timeout=20)
+        run_tool(["vgmstream-cli.exe","-o",wav,src],check=True,stdout=subprocess.DEVNULL,timeout=20)
         lengths=trim_padding(wav)
         if lengths:
             entries[event].append((lengths[0],wav,lengths[1]))
@@ -250,7 +251,7 @@ def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8,
         fade=max(0,min(length/speed,duration)-.025)
         filters=(f"atrim=start={start:.7f}:duration={length:.7f},asetpts=PTS-STARTPTS,"
                  f"atempo={speed:.5f},aresample={rate},afade=t=out:st={fade:.5f}:d=0.025,apad=whole_len={n},atrim=end_sample={n}")
-        subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-i",wav,"-af",filters,
+        run_tool(["ffmpeg","-nostdin","-v","error","-y","-i",wav,"-af",filters,
                         "-ar",str(rate),"-ac","1","-c:a","pcm_s16le","-bitexact",dest],check=True,timeout=20)
         if event.startswith('Dmg_'):
             balance_hit(dest,src)
