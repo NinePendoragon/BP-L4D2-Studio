@@ -9,4 +9,4 @@ BP Sync　给 Windows 玩家
 更新和断线后重新打开助手，已校验的内容可复用。同步服务使用 HTTP，资源按随包的公钥验证。若签名不符请联系服主。
 卸载时先用原版进入移除助手包，再退出游戏。可删除助手文件夹和 %LOCALAPPDATA%\BPStudio\Sync 下的缓存与偏好。
 
-RC28 同步前请退出游戏，移出旧 BP-Hands.vpk 和 bp-view-*.vpk。同步完成只需一个 bp-sync.vpk，头像与手臂随选角切换。
+RC29 同步前请退出游戏，移出旧 BP-Hands.vpk 和 bp-view-*.vpk。同步完成只需一个 bp-sync.vpk，头像与手臂随选角切换。

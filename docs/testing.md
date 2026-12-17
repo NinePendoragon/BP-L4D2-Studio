@@ -1,4 +1,4 @@
-# RC28 开发与测试
+# RC29 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -14,6 +14,8 @@
 
 ## 角色外观复核
 
+语音表情验收时，分别观察一代、二代生还者的面部。在安静、连续对白、切换角色和语音结束后检查口型与下颌复位。另用未启用 BP 外观的客户端核对原版表情。控制值变化本身不能证明实际画面同步。
+
 1. 用同一角色分别检查基础风格与卡通风格。观察日光和夜间检查图中的眼睑、发束、衣领和鼻尖。检查透明发片、贴图黑斑及颌线漏边。
 2. 复核三档模型的三角面、权重和法线。核对挂点、动作标签与原版表情控制器顺序。检查张口与微笑测试图。离线检查无法确认引擎会为每条语音发送口型。
 3. 用第一人称和第三人称检查走动、治疗、闲置接管、倒地和救起。在室外、暗室及手电筒下观察色彩、衣摆和头发。用两个客户端检查联机同步。
@@ -24,6 +26,7 @@
 ```bat
 python tests\test_core.py
 python tests\test_look.py
+python -m unittest discover -s tests -p test_jaw.py
 python tests\test_fastdl.py
 python tests\scene_matrix.py "sq.exe"
 ```
@@ -102,7 +105,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
 2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
 3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
-4. 协议兼容性仍需实机验证。RC28 脚本沿用 RC17 命名空间，日志版本是预期行为。
+4. 协议兼容性仍需实机验证。RC29 脚本沿用 RC17 命名空间，日志版本是预期行为。
 
 ## 打包
 

@@ -24,7 +24,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, expose
 from audio import build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.28'
+VERSION='1.0.0-rc.29'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -193,9 +193,7 @@ def materials(folder, addon, slot, kinds):
             raise ValueError('描边纹理生成失败')
     for kind in kinds:
         if kind=='ink':
-            (textures/'ink.vmt').write_text(
-                '"UnlitGeneric"\n{\n "$model" "1"\n'+f' "$basetexture" "models/bpl4d2/{slot}/ink"\n'+'}\n',
-                encoding='ascii')
+            (textures/'ink.vmt').write_text(look.outline_material(slot),encoding='ascii')
             continue
         extra={'body':'','cutout':' "$alphatest" "1"\n "$alphatestreference" "0.42"\n "$nocull" "1"\n',
                'glass':' "$translucent" "1"\n "$nocull" "1"\n'}[kind]

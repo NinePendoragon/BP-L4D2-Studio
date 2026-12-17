@@ -23,7 +23,12 @@ def silhouette(xyz,faces,weights,materials,names):
     length=np.linalg.norm(n,axis=1,keepdims=True)
     n/=np.maximum(length,1e-12)
     f=f[(length[f,0]>1e-12).all(1)]
-    return p+n*(.00078*np.ptp(xyz[:,2])),-n,f[:,::-1],weights[ids],ids
+    # Narrow facial edges. The hair and hat need a heavier silhouette,
+    # but the same offset intersects recessed lips and the underside of the chin.
+    skin=np.array(['_fac_' in m.lower() for m in materials])[select & rigid[faces].all(1)]
+    width=np.full(len(ids),.00078,dtype=p.dtype)
+    width[index.reshape(-1,3)[skin]]=.00034
+    return p+n*(width[:,None]*np.ptp(xyz[:,2])),-n,f[:,::-1],weights[ids],ids
 
 
 def ramp(x):
@@ -82,7 +87,7 @@ def expressions(data,xyz):
     jaw=jaw*under
     corner=corner*under
     lateral=np.sign(xyz[:,0]-center[0])
-    drop=h*jaw[:,None]*[0,.00055,-.0042]
+    drop=h*jaw[:,None]*[0,.00055,-.0060]
     smile=h*corner[:,None]*np.column_stack([lateral*.0014,np.zeros(len(xyz)),np.full(len(xyz),.0015)])
     return {k:v for k,v in [('open',drop),('smile',smile)] if np.any(abs(v)>.002)}
 
@@ -234,3 +239,12 @@ def pad_atlas(folder):
             repaired+=len(u)
     image.flush()
     return repaired
+
+
+def outline_material(slot):
+    """Let the inverted shell darken with the character in shaded areas."""
+    return ('"VertexLitGeneric"\n{\n'
+            ' "$halflambert" "1"\n'
+            ' "$color2" "[0.55 0.55 0.55]"\n'
+            f' "$basetexture" "models/bpl4d2/{slot}/ink"\n'
+            '}\n')

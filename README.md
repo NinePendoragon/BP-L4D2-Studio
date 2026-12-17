@@ -2,9 +2,9 @@
 
 这是 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。它把导出器生成的 `.blend` 模型做成《求生之路 2》能加载的 `.vpk` 角色包。
 
-**RC28 角色材质、表情与手臂更新**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.28/BP-L4D2-Studio-1.0.0-rc.28-trial.zip) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
+**RC29 暗处描边与实验性语音表情**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.29/BP-L4D2-Studio-1.0.0-rc.29-trial.zip) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
 
-重新导出角色即可用新版材质。卡通风格加入随光照变化的明暗过渡，减面时优先保留脸和手指。源文件开启头部描边时，近景轮廓会贴合减面后的表面。高画质手臂增加掌指平滑。工坊不含游戏、角色或语音资源。
+重新导出角色后，近景描边会随环境光变暗，脸部轮廓也更细。混合房间试用按 BP 语音音量驱动下颌，部分角色的嘴部开合仍不明显。服主需要重新制作动作组件和分发包。工坊不含游戏、角色或语音资源。
 
 独立角色按八个幸存者槽位生成动作组件。混合房间插件新增闲置接管、倒地和救起后的外观同步，并适配使用中间实体挂载身体的 Survivor Legs 脚本。希望保留其他角色 MOD 的手臂和头像时，请在生成独立角色前取消勾选相关选项。
 
@@ -21,7 +21,7 @@
 | 你想做什么 | 从这里开始 |
 | --- | --- |
 | 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [导出模型并打开工坊](TRIAL.md#打开工坊) |
-| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC28 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.28/BP-L4D2-Studio-1.0.0-rc.28-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
+| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC29 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.29/BP-L4D2-Studio-1.0.0-rc.29-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
 | 给本地房间或云服装独立角色 | [房主、玩家和服主各装什么](TRIAL.md#安装独立角色) |
 | 让所有佐伊自动换成一个外观，连手臂和头像一起换 | [原版替换](TRIAL.md#原版替换) |
 | 升级旧版、加语音或排查问题 | [升级工坊](TRIAL.md#升级工坊) · [加语音](TRIAL.md#可选语音) · [按现象排查](TRIAL.md#按现象排查) |

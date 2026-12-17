@@ -100,6 +100,7 @@ def prepare_view(addon,sm,roster,mode,link):
     if not cut or '.SetModel(' in common:
         raise ValueError('无法分离原版换模脚本，请检查工坊版本')
     script.write_bytes(common.encode('utf8')+(HERE/'view.nut').read_bytes())
+    stage_jaws(addon,roster)
     rigs=[f"{r['number']}\t{r['model']}\t{j}\t{tag}\n" for r in roster for j,tag in enumerate(r.get('rigs',[]))]
     rows=[mode,link]+[f"{r['number']}\t{r['model']}\t{r['name']}" for r in roster]
     (sm/'configs').mkdir(exist_ok=True,parents=True)
@@ -130,3 +131,84 @@ def configure(result,addon,sm,roster,mode,url,client,cloud):
     (result/'web'/link.rsplit('/',1)[1]).write_bytes(page.encode('utf8'))
     shutil.copyfile(HERE/'bp-check.html',result/'web/bp-check.html')
     return link
+
+
+def voice_envelope(path):
+    """Quantise short PCM clips at 15 Hz without modifying audio or its timing."""
+    from array import array
+    import math
+    import sys
+    import wave
+    try:
+        with wave.open(str(path),'rb') as f:
+            rate=f.getframerate()
+            if (f.getnchannels(),f.getsampwidth())!=(1,2) or not 0<f.getnframes()<=rate*12:
+                return ''
+            levels=[]
+            while True:
+                data=array('h',f.readframes(max(1,rate//15)))
+                if not data:
+                    break
+                if sys.byteorder=='big':
+                    data.byteswap()
+                levels.append(math.sqrt(sum(v*v for v in data)/len(data)))
+    except (wave.Error,EOFError,OSError,ValueError):
+        return ''
+    if not levels or max(levels)<160:
+        return ''
+    ref=max(320,sorted(levels)[int(len(levels)*.90)])
+    return ''.join(str(min(9,max(0,round(9*(v-120)/(ref-120))))) for v in levels)
+
+
+def jaw_index(path):
+    """Read the compiled per-slot local index, including L4D1's shorter table."""
+    import struct
+    if not path.is_file():
+        return -1
+    with path.open('rb') as f:
+        head=f.read(284)
+        if len(head)<284 or head[:4]!=b'IDST':
+            return -1
+        count,start,rules=struct.unpack_from('<iii',head,268)
+        if not 0<count<=96 or start<284 or rules<=0:
+            return -1
+        f.seek(start)
+        table=f.read(count*20)
+        if len(table)!=count*20:
+            return -1
+        for j in range(count):
+            v=struct.unpack_from('<i',table,j*20+4)[0]
+            if v>0:
+                f.seek(start+j*20+v)
+                if f.read(9)==b'jaw_drop\0':
+                    return j
+    return -1
+
+
+def stage_jaws(addon,roster):
+    models={}
+    for r in roster:
+        tags=r.get('rigs',[])
+        if len(tags)!=8 or not all(re.fullmatch('[a-z0-9_]+',s) for s in [r['model'],*tags]):
+            continue
+        indices=[jaw_index(addon/'models/survivors'/(tags[i]+'.mdl')) for i in (6,4,7,5,1,0,3,2)]
+        if any(i>=0 for i in indices):
+            models['models/survivors/'+r['model']+'.mdl']=indices
+    if not models:
+        return
+    sounds={}
+    for p in sorted((addon/'sound/bpstudio/fastdl').glob('*.wav')):
+        if re.fullmatch('[a-z0-9_]+[.]wav',p.name):
+            line=voice_envelope(p)
+            if line:
+                sounds['bpstudio/fastdl/'+p.name]=line
+    if not sounds:
+        return
+    scripts=addon/'scripts/vscripts/bpstudio'
+    table='bp.jawSlots <- {\n'+''.join(f'    ["{k}"]={v},\n' for k,v in models.items())+'}\n'
+    table+='bp.envelopes <- {\n'+''.join(f'    ["{k}"]="{v}",\n' for k,v in sounds.items())+'}\n'
+    with (scripts/'roster_rc17.nut').open('ab') as f:
+        f.write(('\n'+table).encode('ascii'))
+    for name in ('audio_rc17.nut','scenes_rc17.nut'):
+        path=scripts/name
+        path.write_bytes(path.read_bytes().replace(b'EmitSoundOn(',b'::BPStudioAudioRC17.emitVoice('))

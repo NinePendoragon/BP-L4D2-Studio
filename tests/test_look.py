@@ -13,6 +13,14 @@ from source import humanoid
 
 
 class SurfaceTests(unittest.TestCase):
+    def test_outline_tracks_scene_light(self):
+        material=look.outline_material('slot')
+        self.assertTrue(material.startswith('"VertexLitGeneric"'))
+        self.assertIn('"models/bpl4d2/slot/ink"', material)
+        self.assertIn('"$halflambert" "1"', material)
+        for flag in ('$nocull','$selfillum','$translucent','$additive'):
+            self.assertNotIn(flag,material)
+
     def test_warp(self):
         data=look.warp_tga()
         pixels=np.frombuffer(data,dtype='u1',offset=18).reshape(16,256,3)
