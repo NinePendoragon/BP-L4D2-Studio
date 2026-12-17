@@ -282,9 +282,22 @@ if __name__=='__main__':
     address.add_argument('--cloud',help='Linux 同机下载 IPv4[:端口]')
     parser.add_argument('--mode',choices=('global','manual','preload','sync'),default='global')
     parser.add_argument('--no-audio',action='store_true')
-    parser.add_argument('packs',type=Path,nargs='+')
+    parser.add_argument('--check-address',action='store_true')
+    parser.add_argument('packs',type=Path,nargs='*')
     args=parser.parse_args()
     try:
+        if args.check_address:
+            value=args.cloud or args.url
+            if args.mode=='sync':
+                import sync_kit
+                sync_kit.address(value)
+            elif args.cloud:
+                delivery.cloud_url(value)
+            else:
+                base_url(value)
+            sys.exit(0)
+        if not args.packs:
+            parser.error('请选择角色包')
         print('OK '+str(publish(args.packs,args.cloud or args.url,not args.no_audio,mode=args.mode,cloud=args.cloud is not None)))
     except Exception as exc:
         print('分发包生成失败：'+str(exc),file=sys.stderr)

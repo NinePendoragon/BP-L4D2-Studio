@@ -23,9 +23,9 @@
     <DockPanel DockPanel.Dock="Top">
      <Button Name="AddPacks" DockPanel.Dock="Right" Content="添加 VPK"/>
      <Button Name="RemovePacks" DockPanel.Dock="Right" Content="移除所选"/>
-     <TextBlock Text="1   选择本服的独立角色" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+     <TextBlock Name="PackTitle" Text="1   选择本服的独立角色" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
     </DockPanel>
-    <TextBlock DockPanel.Dock="Top" Text="支持多选，每个编号只留一份。BP Sync 后续更新只需改云服上的 models 文件夹。" Margin="0,6,0,8" Foreground="#526786"/>
+    <TextBlock DockPanel.Dock="Top" Name="PackHint" Text="支持多选，每个编号只留一份。BP Sync 后续更新只需改云服上的 models 文件夹。" Margin="0,6,0,8" Foreground="#526786"/>
     <StackPanel DockPanel.Dock="Bottom">
      <CheckBox Name="SendSounds" Content="包含动作语音（取消勾选可缩短首次进服时间）" IsChecked="True" Margin="0,12,0,16"/>
      <DockPanel>

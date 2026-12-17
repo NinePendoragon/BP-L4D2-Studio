@@ -1,4 +1,4 @@
-# RC34 开发与测试
+# RC36 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -50,6 +50,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\launcher.ps1
 界面测试会切换窗口尺寸和角色模式，检查控件、画质提示和语音选项。可追加 `-ResultPath "output\已有结果目录名"` 验证预览和返回设置。启动器测试会打开并关闭自己启动的窗口，检查是否只有一个可见窗口。可追加 `-Root "解压目录"` 测试试用包。
 
 要复核多文件导入、角色参数隔离、存档变更和停止排队，请配置 Blender 4.4、L4D2 及 BP Character Studio 主目录，再运行 `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\queue.ps1`。该测试使用临时存档。
+
+用相同配置运行 `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\server-queue.ps1`，检查专服编号分配、骨架选择、地址校验、停止排队和失败处理。可用 `python -m unittest discover -s tests -p test_rig_queue.py` 检查附加动作并行编译失败时的串行重试。
 
 ## 命令行生成
 
@@ -109,7 +111,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
 2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
 3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
-4. 协议兼容性仍需实机验证。RC34 脚本沿用 RC17 命名空间，日志版本是预期行为。
+4. 协议兼容性仍需实机验证。RC36 脚本沿用 RC17 命名空间，日志版本是预期行为。
 
 ## 打包
 

@@ -24,22 +24,76 @@ def bundle(package,role,compiled,out):
     return target.name
 
 
+def _compile_one(folder,name,clothing,slot):
+    import build
+    build.compile_model(folder,name,clothing,slot,variant=True)
+    build.check_role(build.GAME,name,(folder/'game/models/survivors'/(slot+'.mdl')).read_bytes())
+
+
+def _can_pair():
+    import os
+    if os.name!='nt' or (os.cpu_count() or 1)<4 or os.getenv('BP_RIG_WORKERS')=='1':
+        return False
+    # MEMORYSTATUSEX has two DWORDs followed by seven DWORDLONGs.
+    import ctypes
+    status=(ctypes.c_ulonglong*8)()
+    status[0]=ctypes.sizeof(status)
+    return bool(ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) and status[2]>=4*1024**3)
+
+
 def compile_set(package,stage,role,clothing,out):
     import build
     from source import ROLES
     import shutil
     import fastdl
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from worker import run_tool
+    import os,sys
     slot=fastdl.read_pack(package)[0]
     folder=stage/'rigs'
-    for i,name in enumerate(ROLES):
-        if name==role:continue
-        build.progress(96,'制作幸存者动作 '+name)
+    names=[name for name in ROLES if name!=role]
+    def prepare(name):
         d=folder/name
         d.mkdir(parents=True)
         for j in range(3):
             shutil.copyfile(stage/f'mesh{j}.npz',d/f'mesh{j}.npz')
-        build.compile_model(d,name,clothing,slot)
-        build.check_role(build.GAME,name,(d/'game/models/survivors'/(slot+'.mdl')).read_bytes())
+
+    for name in names:
+        prepare(name)
+
+    def report(i,name):
+        build.progress(90+9*i//len(names),f'制作幸存者动作 {i}/{len(names)}  {name}')
+
+    if _can_pair():
+        # Isolate NumPy, the SDK compiler and their working files per survivor.
+        env=dict(os.environ,OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1',MKL_NUM_THREADS='1')
+        def worker(name):
+            return run_tool([sys.executable,'-B',__file__,str(folder/name),name,str(int(clothing)),slot],
+                            env=env,capture_output=True).returncode
+        report(0,'')
+        retry=[]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs={pool.submit(worker,name):name for name in names}
+            for i,job in enumerate(as_completed(jobs),1):
+                name=jobs[job]
+                try:
+                    failed=job.result()
+                except OSError:
+                    failed=True
+                if failed:
+                    retry.append(name)
+                else:
+                    report(i-len(retry),name)
+        # Retry failed subprocesses alone, surfacing the original compiler diagnostics.
+        for i,name in enumerate(retry,len(names)-len(retry)+1):
+            shutil.rmtree(folder/name)
+            prepare(name)
+            report(i,'重试 '+name)
+            _compile_one(folder/name,name,clothing,slot)
+    else:
+        for i,name in enumerate(names,1):
+            report(i,name)
+            _compile_one(folder/name,name,clothing,slot)
     return bundle(package,role,folder,out)
 
 
@@ -186,3 +240,9 @@ def declare_sequences(qc, reference, shared):
         raise ValueError('动作模板版本不匹配')
     text=text.replace('$sequence reference "model0.smd" fps 1','\n'.join(early))
     qc.write_text(text.replace('$lod 15','\n'.join(late)+'\n$lod 15'),encoding='ascii')
+
+
+if __name__=='__main__':
+    import sys
+    folder,name,clothing,slot=sys.argv[1:]
+    _compile_one(Path(folder),name,clothing=='1',slot)

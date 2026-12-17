@@ -369,11 +369,11 @@ function Show-Result([string]$path) {
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
 }
-function Get-ExportArguments($row) {
+function Get-ExportArguments($row, [switch]$Silent) {
     $opt = $row.Opt
     $role = @($roles.Keys)[$opt.Survivor]
     $preset = @('low','balanced','high')[$opt.Quality]
-    $sound = $voices[$opt.Voice]
+    $sound = if ($Silent) { 'off' } else { $voices[$opt.Voice] }
     $displayName = ($opt.CharacterName.Trim() -replace '\s+',' ')
     if ($opt.CharacterNumber -gt 0 -and !$displayName) { throw '请先填写独立角色的名字。' }
     if ($displayName -and ($displayName.Length -gt 24 -or $displayName -notmatch '^[\p{L}\p{N}_ .·-]+$' -or $displayName -match '^\d+$')) {
@@ -408,6 +408,93 @@ function Get-ExportArguments($row) {
     return $arg
 }
 
+function New-DeliveryPlan($cards) {
+    if ($cards.Count -gt 32) { throw '一份专服分发包最多支持 32 个角色。' }
+    $used = @{}
+    foreach ($card in $cards) {
+        $n = $card.Tag.Opt.CharacterNumber
+        if (!$n) { continue }
+        if ($used[$n]) { throw "独立编号 $n 重复，请为「$($card.Tag.Title.Text)」选择其他编号。" }
+        $used[$n] = $true
+    }
+    $next = 1
+    $rows = foreach ($card in $cards) {
+        $opt = $card.Tag.Opt.Clone()
+        if (!$opt.CharacterNumber) {
+            while ($used[$next]) { $next++ }
+            $opt.CharacterNumber = $next
+            $next++
+            $opt.Stock = @($opt.Arms,$opt.Icons,$opt.Actions,$opt.FriendlyFire)
+            $opt.Icons = $opt.FriendlyFire = $false
+            $opt.Actions = $true
+            if (!$card.Tag.RoleEdited) { $opt.Survivor = 0 }
+        }
+        $role = @($roles.Keys)[$opt.Survivor]
+        [pscustomobject]@{
+            Name=('BP{0:00}    {1}    ·    {2}    ·    {3}' -f $opt.CharacterNumber,$opt.CharacterName,$role,@(1024,2048,4096)[$opt.Quality])
+            FullName=$card.Tag.Path
+            Card=$card
+            Opt=$opt
+        }
+    }
+    return @{Rows=@($rows)}
+}
+
+function Complete-Delivery([string]$message) {
+    $timer.Stop()
+    if ($script:task) { $script:task.Dispose(); $script:task=$null }
+    $script:packing = $false
+    $script:delivery = $null
+    Toggle-Controls $true
+    Show-Card $script:batch[-1]
+    $Status.Text = $Status.ToolTip = $message
+}
+
+function Start-Delivery {
+    $files = foreach ($card in $script:batch) {
+        $row = $card.Tag
+        if ($row.Status -ne '已生成') {
+            throw "「$($row.Title.Text)」$($row.Status)，请点选检查。已成功的角色文件保留。"
+        }
+        $info = Get-Content -LiteralPath "$($row.Result)\report.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($info.number -ne $row.Opt.CharacterNumber -or !$info.filename -or !$info.rigs_part -or
+            ($row.Opt.Arms -and !$info.hands_part)) { throw "「$($row.Title.Text)」的独立角色组件不完整。" }
+        foreach ($name in $info.filename,$info.rigs_part,$info.hands_part) {
+            if ($name -and (![IO.File]::Exists("$($row.Result)\$name") -or [IO.Path]::GetFileName($name) -cne $name)) {
+                throw "找不到组件 $name，请重新导出。"
+            }
+        }
+        '"'+$row.Result+'\'+$info.filename+'"'
+    }
+    $script:packing = $true
+    $Hint.Text = '专服分发'
+    $ImportNote.Text = '角色已导出，正在检查动作组件和分发文件。'
+    $StopAfter.Visibility = 'Collapsed'
+    $Status.Text = '正在合并所有角色，生成专服分发包…'
+    $Progress.Value = 95
+    $script:result = $null
+    Start-QueueWorker ($script:delivery.Command+' '+($files -join ' '))
+}
+
+function Start-QueueWorker([string]$command) {
+    $script:task = New-StudioWorker $command
+    $script:line = $script:task.StandardOutput.ReadLineAsync()
+    $script:errors = $script:task.StandardError.ReadToEndAsync()
+    $timer.Start()
+}
+
+function Finish-Delivery([string]$errorText) {
+    if ($script:task.ExitCode -ne 0 -or !$script:result) { throw "打包失败。$errorText" }
+    $manifest = Get-Content -LiteralPath "$script:result\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($manifest.roles.Count -ne $script:batch.Count) { throw '分发包人数与队列不符。' }
+    $script:serverDir = $script:result
+    $RevealServer.ToolTip = $script:serverDir
+    $RevealServer.Visibility = 'Visible'
+    $note = if ($manifest.mode -eq 'sync') { '请保管 BP 目录，仅向玩家发送 BP-Players.zip。' } else { '请按部署步骤.txt 上传。' }
+    Complete-Delivery "已生成 $($manifest.roles.Count) 人专服包。$note"
+    $Progress.Value = 100
+}
+
 function Finish-Card([string]$statusText, [string]$message) {
     $card = $script:batch[$script:cursor]
     $card.Tag.Status = $statusText
@@ -430,18 +517,20 @@ function Start-NextCard {
         $Queue.SelectedItem = $card
         $Queue.ScrollIntoView($card)
         Reset-Preview
-        $Progress.Value = 100 * $script:cursor / $script:batch.Count
+        Toggle-Controls $false
+        $Progress.Value = $script:buildShare * $script:cursor / $script:batch.Count
         $Status.ToolTip = $null
         $Status.Text = $script:prefix + '准备导出…'
         $Hint.Text = '正在生成'
         $ImportNote.Text = '生成完成后，点击左侧角色查看对应结果。'
         try {
-            $script:task = New-StudioWorker $card.Tag.Command
-            $script:line = $script:task.StandardOutput.ReadLineAsync()
-            $script:errors = $script:task.StandardError.ReadToEndAsync()
-            $timer.Start()
+            Start-QueueWorker $card.Tag.Command
             return
         } catch { Finish-Card '失败' $_.Exception.Message }
+    }
+    if ($script:delivery) {
+        try { Start-Delivery } catch { Complete-Delivery "未生成专服包。$($_.Exception.Message)" }
+        return
     }
     $timer.Stop()
     Toggle-Controls $true
@@ -459,8 +548,12 @@ $timer.Add_Tick({
         while ($script:line.IsCompleted) {
             $msg = $script:line.GetAwaiter().GetResult()
             if ($null -eq $msg) { break }
-            if ($msg -match '^(\d+)%\s+(.+)$') {
-                $Progress.Value = (100 * $script:cursor + [int]$Matches[1]) / $script:batch.Count
+            if ($script:packing) {
+                if ($msg -match '^OK (.+)$') { $script:result = $Matches[1] }
+                elseif ($msg) { $Status.Text = '专服分发  ·  ' + $msg }
+            } elseif ($msg -match '^(\d+)%\s+(.+)$') {
+                $value = $script:buildShare * ($script:cursor + [int]$Matches[1]/100) / $script:batch.Count
+                $Progress.Value = [Math]::Max($Progress.Value, $value)
                 $Status.Text = $script:prefix + $Matches[2]
                 if ([int]$Matches[1] -eq 100) { $script:result = $Matches[2] }
             }
@@ -468,6 +561,7 @@ $timer.Add_Tick({
         }
         if (!$script:task.HasExited -or !$script:line.IsCompleted) { return }
         $errorText = $script:errors.GetAwaiter().GetResult()
+        if ($script:packing) { Finish-Delivery $errorText; return }
         if (!$script:result -or $script:task.ExitCode -notin 0,2) {
             Finish-Card '失败' ("生成失败。$errorText".Trim())
         } else {
@@ -475,23 +569,35 @@ $timer.Add_Tick({
             $outcome = if ($script:task.ExitCode -eq 2) { '有提示' } else { '已生成' }
             Finish-Card $outcome $script:result
         }
-    } catch { Finish-Card '失败' $_.Exception.Message }
+    } catch {
+        if ($script:packing) { Complete-Delivery "未生成专服包。$($_.Exception.Message)"; return }
+        Finish-Card '失败' $_.Exception.Message
+    }
     Start-NextCard
 })
-function Start-StudioBuild {
+function Start-StudioBuild([switch]$Server) {
     if ($script:busy) { return }
     Save-Card
     $script:batch = @($Queue.Items | Where-Object { $_.Tag.Check.IsChecked })
     if (!$script:batch.Count) { return }
     if (!$env:L4D2_ROOT -or !$env:BP_BLENDER) { $Status.Text = '请先设置 Blender 和求生之路 2 路径。'; return }
-    foreach ($card in $script:batch) {
+    $script:delivery = $null
+    $script:buildShare = 100
+    if ($Server) {
+        try { $plan = New-DeliveryPlan $script:batch }
+        catch { $Status.Text = $Status.ToolTip = $_.Exception.Message; return }
+    }
+    for ($i=0; $i -lt $script:batch.Count; $i++) {
+        $card = $script:batch[$i]
         try {
-            $card.Tag.Command = Get-ExportArguments $card.Tag
+            $row = $card.Tag.Clone()
+            if ($Server) { $row.Opt = $plan.Rows[$i].Opt }
+            $card.Tag.Command = Get-ExportArguments $row
         } catch {
             $Queue.SelectedItem = $card
             $Queue.ScrollIntoView($card)
             $OptionsScroll.ScrollToHome()
-            if ($card.Tag.Opt.UseEnglishName) {
+            if ($row.Opt.UseEnglishName) {
                 $UseEnglishName.IsChecked = $true
                 [void]$EnglishName.Focus()
             } else { [void]$CharacterName.Focus() }
@@ -499,7 +605,27 @@ function Start-StudioBuild {
             return
         }
     }
+    if ($Server) {
+        Show-FastDL -Plan $plan
+        if (!$plan.Command) { return }
+        $script:delivery = $plan
+        $script:buildShare = 95
+        $script:serverDir = $null
+        $RevealServer.Visibility = 'Collapsed'
+        foreach ($entry in $plan.Rows) {
+            $row = $entry.Card.Tag
+            if (!$row.Opt.CharacterNumber) {
+                $row.Result = $row.Message = ''
+                $row.Status = '待生成'
+            }
+            $row.Opt = $entry.Opt
+            if (!$plan.Audio) {
+                $row.Command = Get-ExportArguments $row -Silent
+            }
+        }
+    }
     Toggle-Controls $false
+    if ($Server) { Show-Card $script:activeCard }
     $StopAfter.Content = '停止排队'
     foreach ($card in $script:batch) {
         $card.Tag.PreviousStatus = $card.Tag.Status
@@ -510,7 +636,13 @@ function Start-StudioBuild {
     Start-NextCard
 }
 $RunButton.Add_Click({ Start-StudioBuild })
+$ServerButton.Add_Click({ Start-StudioBuild -Server })
+$RevealServer.Add_Click({
+    if ([IO.Directory]::Exists($script:serverDir)) { Start-Process explorer.exe -ArgumentList ('"'+$script:serverDir+'"') }
+    else { $Status.Text='分发包目录已移动或删除。' }
+})
 $StopAfter.Add_Click({
+    $script:delivery = $null
     for ($i=$script:cursor+1; $i -lt $script:batch.Count; $i++) {
         $pending = $script:batch[$i]
         $pending.Tag.Status = $pending.Tag.PreviousStatus
@@ -524,6 +656,7 @@ $StopAfter.Add_Click({
 $window.Add_Closing({
     if ($script:busy) {
         $_.Cancel = $true
+        if ($script:packing) { $Status.Text='专服分发包正在生成，请完成后关闭。'; return }
         $Status.Text = '当前角色正在生成，请等它完成后关闭。'
         if ($StopAfter.IsEnabled -and $StopAfter.IsVisible) { $Status.Text += '可用「停止排队」跳过后续角色。' }
     }

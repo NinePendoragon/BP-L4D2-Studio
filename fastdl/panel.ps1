@@ -1,4 +1,4 @@
-﻿function Show-FastDL([scriptblock]$OnReady) {
+﻿function Show-FastDL([scriptblock]$OnReady, [hashtable]$Plan) {
     [xml]$markup = Get-Content -LiteralPath "$PSScriptRoot\panel.xaml" -Raw -Encoding UTF8
     $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $markup))
     foreach ($node in $markup.SelectNodes('//*[@Name]')) {
@@ -41,6 +41,21 @@
     $PackList.Items.Add_CollectionChanged({
         $DeliveryStatus.Text="已选 $($PackList.Items.Count) 份 VPK。请核对名单和地址，再生成分发包。"
     })
+    if ($Plan) {
+        $PackTitle.Text="1   本次生成的独立角色（$($Plan.Rows.Count) 个）"
+        $PackHint.Text='自动补空号，未指定的替换骨架默认用 Zoey。确认后切换到独立模式。'
+        $AddPacks.Visibility=$RemovePacks.Visibility=$RevealDelivery.Visibility='Collapsed'
+        $ExportDelivery.Content='开始导出并打包'
+        $SendSounds.Content='按各角色设置生成动作语音（取消勾选可跳过语音处理）'
+        foreach ($entry in $Plan.Rows) { [void]$PackList.Items.Add($entry) }
+        $DeliveryStatus.Text='全部角色成功后自动合并。仅在本机生成文件，不连接服务器。'
+        if ($script:lastDelivery) {
+            $DeliveryMode.SelectedIndex=$script:lastDelivery.Mode
+            $SameHost.IsChecked=$script:lastDelivery.SameHost
+            $WebRoot.Text=$script:lastDelivery.Address
+            $SendSounds.IsChecked=$script:lastDelivery.Audio
+        }
+    }
     function Set-DeliveryBusy([bool]$busy) {
         foreach ($control in $AddPacks,$RemovePacks,$SendSounds,$WebRoot,$DeliveryMode,$SameHost,$ExportDelivery) { $control.IsEnabled=!$busy }
         $DeliveryProgress.IsIndeterminate=$busy
@@ -116,8 +131,24 @@
             } elseif ($url -cnotmatch '^https?://[A-Za-z0-9.:_~/-]+$') { throw '请填写静态网站目录网址，例如 https://cdn.example.com/bp/' }
             $p=New-Object Diagnostics.ProcessStartInfo
             $p.FileName=Get-StudioPython $env:BP_BLENDER
-            $p.Arguments='-B -u "'+$root+'\src\fastdl.py" --mode '+$mode+' '+$addressFlag+' "'+$url+'"'
+            $p.Arguments='-B "'+$root+'\src\fastdl.py" --mode '+$mode+' '+$addressFlag+' "'+$url+'"'
             if (!$SendSounds.IsChecked) { $p.Arguments+=' --no-audio' }
+            if ($Plan) {
+                # Validate with the same address parser as the publisher before running Blender.
+                $probe=New-StudioWorker ($p.Arguments+' --check-address')
+                try {
+                    $errors=$probe.StandardError.ReadToEndAsync()
+                    [void]$probe.StandardOutput.ReadToEnd()
+                    $probe.WaitForExit()
+                    if ($probe.ExitCode) { throw $errors.GetAwaiter().GetResult().Trim() }
+                } finally { $probe.Dispose() }
+                $Plan.Command=$p.Arguments
+                $Plan.Audio=$SendSounds.IsChecked
+                $script:lastDelivery=@{Mode=$DeliveryMode.SelectedIndex; SameHost=$SameHost.IsChecked; Address=$url; Audio=$Plan.Audio}
+                $dialog.Close()
+                return
+            }
+            $p.Arguments='-u '+$p.Arguments
             foreach ($file in $PackList.Items) { $p.Arguments+=' "'+$file.FullName+'"' }
             $p.WorkingDirectory=$root
             $p.UseShellExecute=$false

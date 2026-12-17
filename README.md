@@ -1,16 +1,18 @@
 # BP L4D2 Studio · 求生之路 2 MOD 工坊
 
-这是 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。RC34 支持从《蓝色协议》JSON 存档直接批量生成《求生之路 2》角色 VPK，也保留了完整 `.blend` 模型入口。
+这是 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。RC36 支持从《蓝色协议》JSON 存档直接批量生成《求生之路 2》角色 VPK，也保留了完整 `.blend` 模型入口。
 
 在工坊点「添加存档」或拖入多份存档。文件中的每个角色各占一行，可以分别设置名字、幸存者骨架、独立编号、精度和语音。勾选需要的行，点「生成所选」。Blender 4.4 在后台运行，临时模型自动清理。[查看批量导出步骤](TRIAL.md#打开工坊)
 
-**RC34 存档批量导出**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.34/BP-L4D2-Studio-1.0.0-rc.34-trial.zip) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
+**从存档直接制作专服包**　勾选多个角色后点「生成专服分发包…」，核对编号和骨架，选好分发方式并填写地址。工坊会完成逐人导出和合并，无需再选 VPK。[查看操作说明](TRIAL.md#从多份存档直接生成专服包)
+
+**RC36 预发布版**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.36/BP-L4D2-Studio-1.0.0-rc.36-trial.zip) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
 
 重新导出角色后，近景描边会随环境光变暗，脸部轮廓也更细。混合房间试用按 BP 语音音量驱动下颌，部分角色的嘴部开合仍不明显。服主需要重新制作动作组件和分发包。工坊不含游戏、角色或语音资源。
 
 独立角色按八个幸存者槽位生成动作组件。混合房间插件新增闲置接管、倒地和救起后的外观同步，并适配使用中间实体挂载身体的 Survivor Legs 脚本。希望保留其他角色 MOD 的手臂和头像时，请在生成独立角色前取消勾选相关选项。
 
-**[BP Sync](TRIAL.md#专服自动分发)（试用）。** Linux 服主在「专服分发」填公网 IP，生成后照「部署步骤.txt」上传 BP。只把 **BP-Players.zip** 发给玩家。以后更新角色，在服主目录运行 `sh bp_reload` 并重启游戏服。
+**[BP Sync](TRIAL.md#专服自动分发)（试用）。** Linux 服主在「生成专服分发包…」或「已有 VPK 分发」中填公网 IP，生成后照「部署步骤.txt」上传 BP。只把 **BP-Players.zip** 发给玩家。以后更新角色，在服主目录运行 `sh bp_reload` 并重启游戏服。
 
 **收到 BP-Players.zip？** 完整解压，退出游戏，打开 BP-Sync.exe 选「同步并进入游戏」。进图发 `!bpsync` 开启，再发 `!bp` 选角。想保留原版可直接连接。[玩家操作图解](TRIAL.md#玩家只用看这三步)
 
@@ -22,8 +24,8 @@
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
-| 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [在 RC34 工坊添加存档](TRIAL.md#打开工坊) |
-| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC34 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.34/BP-L4D2-Studio-1.0.0-rc.34-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
+| 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [在 RC36 工坊添加存档](TRIAL.md#打开工坊) |
+| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC36 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.36/BP-L4D2-Studio-1.0.0-rc.36-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
 | 给本地房间或云服装独立角色 | [房主、玩家和服主各装什么](TRIAL.md#安装独立角色) |
 | 让所有佐伊自动换成一个外观，连手臂和头像一起换 | [原版替换](TRIAL.md#原版替换) |
 | 升级旧版、加语音或排查问题 | [升级工坊](TRIAL.md#升级工坊) · [加语音](TRIAL.md#可选语音) · [按现象排查](TRIAL.md#按现象排查) |

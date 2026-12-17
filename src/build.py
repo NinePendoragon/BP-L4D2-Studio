@@ -24,7 +24,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, expose
 from audio import build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.34'
+VERSION='1.0.0-rc.36'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -204,7 +204,7 @@ def materials(folder, addon, slot, kinds):
                 atlas_bytes=len(raw),texture_format={13:'DXT1',15:'DXT5'}.get(struct.unpack_from('<I',raw,52)[0],'other'))
 
 
-def compile_model(folder,role,adjust_clothing=True,character=None):
+def compile_model(folder,role,adjust_clothing=True,character=None,*,variant=False):
     bones=prepare(KIT,role,folder,character)
     game=folder/'game'
     game.mkdir()
@@ -231,7 +231,7 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
             body_fit=dict(uniform_scale=scale,relative_to_hip_scale=scale*src['Hips'][2]/dst['Hips'][2],
                           pitch_degrees=float(np.degrees(np.arctan2(rot[2,1],rot[2,2]))))
             (folder/'proportions.json').write_text(json.dumps(body_fit),encoding='utf8')
-            progress(41,'检查跨步、下蹲、救援、前伸和屈肘抬膝时的衣物交叉')
+            if not variant: progress(41,'检查跨步、下蹲、救援、前伸和屈肘抬膝时的衣物交叉')
             variants,report=motion.evaluate(data,bones,fitted)
             (folder/'motion.json').write_text(json.dumps(report),encoding='utf8')
         motions={}
@@ -244,7 +244,7 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
             face_keys=list(motions)
             np.savez(folder/'preview.npz',xyz=variants.pop('bind'),**variants,faces=data['faces'],uv=data['uv'],
                      normals=fitted[1],slots=data['slots'],eye_vertices=data['eye_vertices'],**motions)
-    progress(48,'使用 L4D2 官方工具编译模型和碰撞')
+    if not variant: progress(48,'使用 L4D2 官方工具编译模型和碰撞')
     if character:
         from rigs import align_attachments, declare_sequences, sequence_labels
         if role in ('Francis','Louis'):
@@ -456,7 +456,7 @@ def build_model(args,stage,out):
                     shutil.rmtree(path)
             meta['audio_error']=str(exc)
             print('语音失败，已保留模型包。'+str(exc),flush=True)
-    progress(96,'合并并逐项校验角色 VPK')
+    progress(89 if character else 96,'合并并逐项校验角色 VPK')
     output=out/actions.vpk_filename(args.role,args.file_label,args.number)
     meta['filename']=output.name
     package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)

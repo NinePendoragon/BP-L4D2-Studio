@@ -35,9 +35,10 @@ function Update-Queue {
     $SelectAll.IsEnabled = !$script:busy -and $total -gt 0
     $RemoveItem.IsEnabled = !$script:busy -and $null -ne $Queue.SelectedItem
     $RunButton.IsEnabled = !$script:busy -and $count -gt 0
+    $ServerButton.IsEnabled = $RunButton.IsEnabled
     $RunButton.Content = if ($count) { "生成所选  ($count)" } else { '生成所选' }
     $targets = @{}
-    $QueueNote.Text = '点击角色设置名字与骨架，勾选后一起生成。'
+    $QueueNote.Text = '勾选角色后，可分别导出或合成一个专服分发包。'
     $QueueNote.Foreground = '#536885'
     foreach ($card in $chosen) {
         $opt = $card.Tag.Opt
@@ -78,6 +79,7 @@ function Save-Card {
     $opt.CharacterName = $CharacterName.Text
     $opt.EnglishName = $EnglishName.Text
     $opt.Stock = $script:stockOptions
+    if ($previous.Survivor -ne $opt.Survivor) { $card.Tag.RoleEdited = $true }
     if ($card.Tag.Result -or $card.Tag.Message) {
         foreach ($key in $opt.Keys) {
             if ($key -ne 'Stock' -and $previous[$key] -cne $opt[$key]) {
