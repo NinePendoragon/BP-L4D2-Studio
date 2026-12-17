@@ -1,4 +1,4 @@
-# RC29 开发与测试
+# RC34 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -9,7 +9,7 @@
 | [验证模型处理逻辑](#离线测试) | Python 3.11、NumPy |
 | [验证选角与语音事件](#离线测试) | Python 3.11、Squirrel 3.2 命令行解释器 |
 | [检查窗口和启动器](#窗口和启动器) | Windows PowerShell 5.1、64 位 .NET Framework 4.8 |
-| [生成真实 VPK](#命令行生成) | 已保存工坊路径、Blender 4.4、L4D2、Authoring Tools、完整模型 |
+| [生成真实 VPK](#命令行生成) | 已保存工坊路径、Blender 4.4、L4D2、Authoring Tools、存档及其资源或完整模型 |
 | [验证多人联机](#联机检查清单) | 两个游戏客户端、本地房间或独立专服 |
 
 ## 角色外观复核
@@ -49,7 +49,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\launcher.ps1
 
 界面测试会切换窗口尺寸和角色模式，检查控件、画质提示和语音选项。可追加 `-ResultPath "output\已有结果目录名"` 验证预览和返回设置。启动器测试会打开并关闭自己启动的窗口，检查是否只有一个可见窗口。可追加 `-Root "解压目录"` 测试试用包。
 
+要复核多文件导入、角色参数隔离、存档变更和停止排队，请配置 Blender 4.4、L4D2 及 BP Character Studio 主目录，再运行 `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\queue.ps1`。该测试使用临时存档。
+
 ## 命令行生成
+
+从存档直接生成时，先在工坊配置资源路径。示例命令 `build.cmd "personal_new.json" --character 2 --role Ellis --name QingLan --voice off` 选择第二个可导出的角色。`--number` 指定独立角色编号，与存档序号无关。检查输出报告中的 `source_slot` 和 `source_sha256` 可以核对输入。
 
 先打开工坊，按[路径设置](../TRIAL.md#设置路径)保存路径。把示例文件名换成本机模型。第一条查看参数，第二条生成独立 09 号，第三条生成原版佐伊替换。最后一条需要已安装语音组件。
 
@@ -105,7 +109,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
 2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
 3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
-4. 协议兼容性仍需实机验证。RC29 脚本沿用 RC17 命名空间，日志版本是预期行为。
+4. 协议兼容性仍需实机验证。RC34 脚本沿用 RC17 命名空间，日志版本是预期行为。
 
 ## 打包
 

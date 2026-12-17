@@ -6,6 +6,7 @@ assemble.py、vrc/export.py、vrc/cloth_export.py 和 vrc/surface_ink.py。
 2026-12-15 改编，保留了 .blend 骨架绑定、姿势检查与 UV 布局功能，
 移除了原工程的运行时导入和 VRChat 输出流程。src/audio.py 独立处理本机游戏目录。
 2026-12-16，studio.xaml 的按钮、分区与标题栏样式改编自 BP Character Studio v0.1.5 的 studio.xaml。
+2026-12-17，src/bake.py 可选调用本机 BP Character Studio 的面部绑定和姿势读取模块。工坊源码不包含游戏表情缓存。
 原项目 https://github.com/NinePendoragon/BP-Character-Studio
 
 本工具由 Codex 在项目维护者监督下完成。本项目的原创代码按 GNU 通用公共许可证第 3 版（仅此版本）发布，不提供担保。许可全文见 LICENSE。此声明涵盖本项目的原创脚本，不授予任何游戏素材、玩家存档或第三方软件的使用或分发权。

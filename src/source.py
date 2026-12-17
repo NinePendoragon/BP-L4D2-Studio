@@ -139,6 +139,28 @@ def shoulder_rotation(body, arm, influence):
     return left@right
 
 
+def fit_shoulder(rest_axis, axis, arm, body, local, influence, gap, scale):
+    """Undo the linear A-to-T blend before bending from the authored arm axis.
+
+    Return the correction relative to linear T-to-survivor skinning. Keep
+    the difference in bone lengths and ease the socket offset down the arm.
+    """
+    straight=rotation(rest_axis,axis)
+    t=influence[:,None,None]
+    identity=np.eye(3)
+    to_t=identity+t*(straight-identity)
+    native_to_target=shoulder_rotation(body,arm@straight,influence)
+    frame=native_to_target@np.linalg.inv(to_t)
+    change=frame-(body+t*(arm-body))
+    delta=scale*np.einsum('ijk,ik->ij',change,local)
+    along=(local@axis)/(axis@axis)
+    # A wide survivor socket would stretch the shoulder cap backward and
+    # down. Retain some of that offset for clearance during arm swings.
+    relief=1-garments.ramp((along-.06)/.67)
+    delta-=gap*(influence*relief)[:,None]*[.56,.66,.68]
+    return delta,change
+
+
 def exposed_shoulders(data):
     """Choose the arm fit from upper-body skin, not from sleeve decorations."""
     if 'material_names' not in data:
@@ -188,25 +210,38 @@ def fit(data,bones,adjust_clothing=True,*,exposed=None):
             weight=w[:,names.index(name),None]
             xyz+=weight*((points-src[name])@m.T+dst[name]-base)
             R+=weight[:,:,None]*(r-body)
-            if part=='UpperArm' and side in exposed:
-                # Apply the rotational correction about the BP pivot only.
-                # Keep the target socket, bone length and elbow blend intact.
+            if part!='UpperArm':
+                continue
+            rest=data['rest_axes'][int(side=='Right')] if 'rest_axes' in data else None
+            if rest is not None and np.linalg.norm(rest)>1e-6 and rest@a>0:
+                local=points-src[name]
+                reach=np.linalg.norm(local,axis=1)/np.linalg.norm(a)
+                fade=garments.ramp((.78-reach)/.27)
+                fade*=1-garments.ramp(w[:,names.index(child)]/.25)
+                region=(weight[:,0]>0)&(fade>0)
+                if region.any():
+                    gap=dst[name]-((src[name]-src['Hips'])@body.T*scale+origin)
+                    delta,change=fit_shoulder(rest,a,r,body,local[region],weight[region,0],gap,scale)
+                    xyz[region]+=fade[region,None]*delta
+                    R[region]+=fade[region,None,None]*change
+            elif side in exposed:
+                # Earlier caches have no original arm axis.
                 partial=(weight[:,0]>.001)&(weight[:,0]<.999)&(w[:,names.index(child)]<.001)
                 if partial.any():
                     frames=shoulder_rotation(body,r,weight[partial,0])
                     change=frames-(body+weight[partial,:,None]*(r-body))
                     xyz[partial]+=scale*np.einsum('ijk,ik->ij',change,points[partial]-src[name])
                     R[partial]+=change
-                if adjust_clothing:
-                    # Small radial clearance for snug cuffs and straps over
-                    # exposed skin. Fade to zero at the shoulder and elbow.
-                    local=data['xyz']-src[name]
-                    along=(local@u)/np.linalg.norm(a)
-                    radial=local-np.outer(local@u,u)
-                    radius=np.linalg.norm(radial,axis=1)/np.linalg.norm(a)
-                    snug=sleeve*garments.ramp((data['weights'][:,names.index(name)]-.45)/.45)
-                    snug*=garments.ramp((.23-radius)/.07)*garments.ramp((.65-along)/.24)
-                    xyz+=(radial@r.T)*(.03*np.linalg.norm(b)/np.linalg.norm(a))*snug[:,None]
+            if side in exposed and adjust_clothing:
+                # Small radial clearance for snug cuffs and straps over
+                # exposed skin. Fade to zero at the shoulder and elbow.
+                local=data['xyz']-src[name]
+                along=(local@u)/np.linalg.norm(a)
+                radial=local-np.outer(local@u,u)
+                radius=np.linalg.norm(radial,axis=1)/np.linalg.norm(a)
+                snug=sleeve*garments.ramp((data['weights'][:,names.index(name)]-.45)/.45)
+                snug*=garments.ramp((.23-radius)/.07)*garments.ramp((.65-along)/.24)
+                xyz+=(radial@r.T)*(.03*np.linalg.norm(b)/np.linalg.norm(a))*snug[:,None]
         if adjust_clothing:
             # Leave space between the upper arm and bodice in the lowered pose.
             # Taper at both ends so the shoulder seam and wrist stay attached.

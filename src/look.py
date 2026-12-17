@@ -2,11 +2,57 @@
 import numpy as np
 
 
+def facial_material(name):
+    return any(tag in name.lower() for tag in
+               ('_fac_', '_eye', '_mouth', '_brw_', '_nose_'))
+
+
+def reuse_detail(near, data, include_outfit=False, *, shoulders=False):
+    """Copy complete material islands so lips, eyelids and skin share one LOD."""
+    def selected(names):
+        return np.array([facial_material(n) or '_har_' in n.lower() or '_hat_' in n.lower()
+                         or (include_outfit and '_sho_' in n.lower())
+                         or (shoulders and '_bdu_' in n.lower())
+                         for n in names], dtype=bool)
+
+    if not np.array_equal(near['material_names'][:len(data['material_names'])], data['material_names']):
+        raise ValueError('不同距离的材质表不一致')
+    core=selected(near['material_names'])
+    keep=~core[data['material_ids']]
+    add=core[near['material_ids']]
+    if shoulders and keep.sum()+add.sum()>.82*len(near['faces']):
+        return reuse_detail(near,data,include_outfit)
+    if not add.any() or not keep.any() or keep.sum()+add.sum()>=len(near['faces']):
+        return data
+    faces=np.vstack([data['faces'][keep],near['faces'][add]+len(data['xyz'])])
+    used,idx=np.unique(faces.ravel(),return_inverse=True)
+    result=dict(data,faces=idx.reshape(-1,3).astype(np.int32))
+    for name in ('uv','normals','material_ids','slots'):
+        result[name]=np.concatenate([data[name][keep],near[name][add]])
+    for name in ('xyz','weights','controls'):
+        result[name]=np.concatenate([data[name],near[name]])[used]
+    eyes=[i for i,n in enumerate(data['material_names']) if '_eye_' in n.lower()]
+    result['eye_vertices']=np.unique(result['faces'][np.isin(result['material_ids'],eyes)])
+    return result
+
+
 def silhouette(xyz,faces,weights,materials,names):
     """Rebuild on the final mesh. An unmodified source hull leaks through a reduced face."""
     rigid=weights[:,names.index('Head')]>.995
     select=np.array([any(t in n.lower() for t in ('_har_', '_fac_', '_hat_')) for n in materials])
-    use=faces[select & rigid[faces].all(1)]
+    select &= rigid[faces].all(1)
+    skin=np.array(['_fac_' in m.lower() for m in materials])
+    # The recessed eye sockets and nose have their own line art. Inverting
+    # these interior faces adds creases across the bridge and the eyelids.
+    eyes=faces[np.array(['_eye_' in m.lower() for m in materials])]
+    if len(eyes):
+        eye=xyz[np.unique(eyes)]
+        span=np.ptp(eye[:,0])
+        center=eye.mean(0)
+        x,y,z=(xyz[faces].mean(1)-center).T
+        interior=(abs(x)<span*.60)&(y<span*.16)&(z>-.45*span)&(z<.46*span)
+        select &= ~(skin & interior)
+    use=faces[select]
     if not len(use):
         return None
     ids,index=np.unique(use.ravel(),return_inverse=True)
@@ -25,7 +71,7 @@ def silhouette(xyz,faces,weights,materials,names):
     f=f[(length[f,0]>1e-12).all(1)]
     # Narrow facial edges. The hair and hat need a heavier silhouette,
     # but the same offset intersects recessed lips and the underside of the chin.
-    skin=np.array(['_fac_' in m.lower() for m in materials])[select & rigid[faces].all(1)]
+    skin=skin[select]
     width=np.full(len(ids),.00078,dtype=p.dtype)
     width[index.reshape(-1,3)[skin]]=.00034
     return p+n*(width[:,None]*np.ptp(xyz[:,2])),-n,f[:,::-1],weights[ids],ids
@@ -76,7 +122,176 @@ def secondary(data,bones,fitted,level,plans):
     return xyz,normals,ids,w
 
 
-def expressions(data,xyz):
+def mouth_deltas(samples,xyz,faces,materials,eyes):
+    """Transfer only matching BP facial vertices. UV splits may repeat a point."""
+    if not samples or not len(eyes):
+        return {}
+    eye=xyz[eyes]
+    span=np.ptp(eye[:,0])
+    if span<1e-6:
+        return {}
+    region=np.array([any(k in n.lower() for k in ('_fac_','_mouth','_nose_'))
+                     for n in materials],dtype=bool)
+    vertices=np.unique(faces[region])
+    _,y,z=((xyz-eye.mean(0))/span).T
+    vertices=vertices[(z[vertices]<-.21)&(y[vertices]<.44)]
+    if not len(vertices):
+        return {}
+    base=samples['base']
+    # Blender's neutral face is pinned during near-LOD simplification.
+    # Fall back to jaw weights if the native surface no longer matches.
+    index={tuple(point):i for i,point in enumerate(base.round(6))}
+    ids=np.array([index.get(tuple(p),-1) for p in xyz[vertices].round(6)])
+    for j in np.flatnonzero(ids<0):
+        distance=np.linalg.norm(base-xyz[vertices[j]],axis=1)
+        if distance.min()>.00001:
+            return {}
+        ids[j]=distance.argmin()
+    fade=ramp((-z[vertices]-.24)/.10)
+    result={}
+    for name in ('M_shout_03','M_smile_01'):
+        delta=samples[name][ids]*fade[:,None]
+        if not np.isfinite(delta).all() or np.max(abs(delta))>.5*span:
+            return {}
+        values=np.zeros_like(xyz)
+        values[vertices]=delta
+        result[name]=values
+    return result
+
+
+def neutral_mouth(data,outline):
+    """Close the BP lip loop in bind space, before fitting any survivor rig."""
+    if 'controls' not in data or 'material_names' not in data:
+        return
+    xyz,faces,eyes=data['xyz'],data['faces'],data['eye_vertices']
+    if not len(eyes) or not len(faces):
+        return
+    span=np.ptp(xyz[eyes,0])
+    if span<1e-6:
+        return
+    center=xyz[eyes].mean(0)
+    x,y,z=((xyz-center)/span).T
+    jaw=data['controls'][:,0]
+    materials=data['material_names']
+    def select(tag):
+        return np.array([tag in m.lower() for m in materials])[data['material_ids']]
+    skin=faces[select('_fac_')]
+    if not len(skin):
+        return
+    # Find the open border in the face material. Mouth interiors share a
+    # material with the whites of the eyes, so never shift that whole slot.
+    edges=np.stack([skin.ravel(),np.roll(skin,1,axis=1).ravel()],1)
+    edges,count=np.unique(np.sort(edges,axis=1),axis=0,return_counts=True)
+    rim=np.unique(edges[count==1])
+    rim=rim[(abs(x[rim])<.19)&(y[rim]<.02)&(z[rim]<-.42)&(z[rim]>-.7)]
+    if len(rim)<10 or not np.any(jaw[rim]>.8):
+        return
+    mid=(x[rim].max()+x[rim].min())*.5
+    width=np.ptp(x[rim])*.5
+    upper=rim[jaw[rim]<.31]
+    lower=rim[jaw[rim]>.75]
+    if not .04<width<.18 or len(upper)<5 or len(lower)<3:
+        return
+    gap=np.median(z[upper])-np.median(z[lower])
+    if not .004<gap<.06:
+        return
+    t=(x-mid)/width
+    height=np.median(z[rim])
+    local=np.zeros(len(x),bool)
+    local[skin]=True
+    local[faces[select('_mouth')]]=True
+    # Meet along a shallow curve. Keep a small separation so opposite
+    # flex vertices remain distinct after StudioMDL quantisation.
+    # The saved part identifies the lip profile, independently of outfit,
+    # survivor and roster order. Width and placement come from this mesh.
+    part=str(data.get('mouth_mesh',''))
+    radius=np.minimum(abs(t),1.)
+    if part=='SK_CH_F100_mou_01_101':
+        # A shallow centre with a slight lift and taper at each corner.
+        curve=.006+.005*radius**2-.002*ramp((radius-.89)/.11)
+    elif part=='SK_CH_F100_mou_01_502':
+        curve=.015-.011*radius+.002*ramp((radius-.82)/.18)
+    elif part=='SK_CH_F100_mou_01_001':
+        curve=.009-.004*ramp(radius/.55)+.001*radius
+    else:
+        curve=.003*(1-radius**2)
+    line=height+curve
+    dz=z-line
+    strength=local*ramp((1.36-abs(t))/.34)*ramp((.095-abs(dz))/.064)*ramp((.055-y)/.08)
+    native=all(key in data for key in ('M_shout_03','M_smile_01'))
+    if native:
+        # Native targets are absolute in the pre-closure bind frame. Rebase
+        # both of them, including teeth, tongue and the inverted lip shell.
+        targets={key:xyz+data[key] for key in ('M_shout_03','M_smile_01')}
+    xyz[:,2]-=span*strength*np.clip((.96 if outline else 1.)*dz,-.034,.034)
+    # Fade stray jaw weights out before the cheek and chin folds.
+    jaw[local]*=ramp((.154-abs(x[local]-mid))/.045)
+    if native:
+        data['mouth_motion']={key:target-xyz for key,target in targets.items()}
+    if not outline:
+        return
+    nearby=local&(abs(dz)<.024)&(abs(t)<1.3)
+    if not nearby.any():
+        return
+    # Replace only the inward-facing shell around the lips. Its folds
+    # protrude through the cheeks in three-quarter views.
+    ink=data['slots']=='ink'
+    X,Y,Z=[v[faces].mean(1) for v in (x,y,z)]
+    skip=ink&(abs(X)<.28)&(Y<.05)&(Z<-.39)&(Z>-.73)
+    if native:
+        # Keep the lip contour for open vowels but discard the lower
+        # folds that turn inside out beneath the chin.
+        lips=skip&(abs(X-mid)<width*1.16)&(abs(Z-height)<.041)
+        skip &= ~lips
+        inner=np.unique(faces[lips])
+        xyz[inner,2]-=span*.96*dz[inner]
+        for key,target in targets.items():
+            data['mouth_motion'][key][inner]=target[inner]-xyz[inner]
+    for key in ('faces','uv','normals','material_ids','slots'):
+        data[key]=data[key][~skip]
+    upper=upper[np.argsort(x[upper])]
+    u=t[upper]
+    thickness=.0047*(1-.83*u**6)
+    # Trace a tapered crease just in front of the lip. Both sides follow
+    # the upper rim so the line cannot stretch across an open mouth.
+    depth=np.array([np.min(y[nearby]+.95*abs(x[nearby]-q)) for q in x[upper]])-.003
+    row=np.column_stack([x[upper],depth,line[upper]])
+    rows=np.vstack([row,row])
+    rows[:,2]+=np.r_[-thickness,thickness]
+    ids=np.tile(upper,2)
+    k=np.arange(len(upper)-1)
+    a=np.column_stack([k,k+1,k+len(upper)])
+    b=np.column_stack([k+1,k+1+len(upper),k+len(upper)])
+    tris=np.vstack([a,b])
+    if 'BP_ink' not in materials:
+        data['material_names']=np.append(data['material_names'],'BP_ink')
+    material=np.flatnonzero(data['material_names']=='BP_ink')[0]
+    extra=dict(faces=tris+len(xyz),xyz=rows*span+center,
+               uv=([.875,.5]+rows[:,[0,2]]*.18)[tris],
+               normals=np.tile([0.,-1.,0.],(len(tris),3,1)),
+               slots=np.full(len(tris),'ink'),material_ids=np.full(len(tris),material),
+               weights=data['weights'][ids],controls=data['controls'][ids])
+    if native:
+        for key,target in targets.items():
+            # Fold the neutral crease into the upper lip as the original
+            # contour opens. It must never bridge the teeth.
+            end=target[ids].copy()
+            end[:,1]+=.004*span
+            end[:,2]+=span*np.r_[-thickness,thickness]*.2
+            delta=np.concatenate([data['mouth_motion'][key],end-extra['xyz']])
+            data['mouth_motion'][key]=delta
+    for key,value in extra.items():
+        data[key]=np.concatenate([data[key],value.astype(data[key].dtype)])
+
+
+def expressions(data,xyz,frame=None):
+    if 'mouth_motion' in data:
+        if frame is None:
+            src=data['xyz'][data['eye_vertices']]
+            dst=xyz[data['eye_vertices']]
+            frame=np.linalg.lstsq(src-src.mean(0),dst-dst.mean(0),rcond=None)[0]
+        return {name:data['mouth_motion'][key]@frame for name,key in
+                [('open','M_shout_03'),('smile','M_smile_01')]}
     jaw,corner=data['controls'][:,:2].T
     eyes=data['eye_vertices']
     if not len(eyes) or not np.any(jaw>.1):
@@ -92,7 +307,7 @@ def expressions(data,xyz):
     return {k:v for k,v in [('open',drop),('smile',smile)] if np.any(abs(v)>.002)}
 
 
-def write_face(folder,reference,data,fitted,plans):
+def write_face(folder,reference,data,fitted,plans,frame=None):
     """Keep the survivor's ordered controller table for the networked model."""
     import struct
     import re
@@ -125,7 +340,7 @@ def write_face(folder,reference,data,fitted,plans):
             return text
         controllers[read(name)]=(read(group),lo,hi)
     xyz,normals=fitted[:2]
-    motions=expressions(data,xyz)
+    motions=expressions(data,xyz,frame)
     rules={'open':('jaw_drop','left_mouth_drop','right_mouth_drop'),
            'smile':('left_corner_puller','right_corner_puller')}
     motions={k:v for k,v in motions.items() if set(rules[k])<=controllers.keys()}
@@ -134,7 +349,11 @@ def write_face(folder,reference,data,fitted,plans):
         # per distinct corner, not a single arbitrary normal at a UV seam.
         faces=data['faces'].ravel()
         affected=np.logical_or.reduce([np.linalg.norm(v,axis=1)>.001 for v in motions.values()])
-        ix=np.flatnonzero(affected[faces])
+        # Anchor stationary neighbours as well. StudioMDL finds VTA matches
+        # by proximity and otherwise pulls nearby lip and chin vertices along.
+        active=xyz[affected]
+        nearby=((xyz>=active.min(0)-.5)&(xyz<=active.max(0)+.5)).all(1)
+        ix=np.flatnonzero(nearby[faces])
         records=np.column_stack([faces[ix],normals.reshape(-1,3)[ix].round(6)])
         ix=ix[np.unique(records,axis=0,return_index=True)[1]]
         ids=faces[ix]
@@ -149,7 +368,9 @@ def write_face(folder,reference,data,fitted,plans):
                 for j,(point,normal) in enumerate(zip((xyz+v)[ids],n)):
                     file.write('%d %.6f %.6f %.6f %.6f %.6f %.6f\n'%(j,*point,*normal))
             file.write('end\n')
-        spec=['$model character "model0.smd" {',' flexfile "face.vta" {','  defaultflex frame 0']
+        # The SMD is the authoritative neutral shape. A sparse defaultflex
+        # would snap unrelated vertices to the nearest VTA reference point.
+        spec=['$model character "model0.smd" {',' flexfile "face.vta" {']
         spec.extend(f'  flex "bp_{k}" frame {i}' for i,k in enumerate(motions,1))
         spec.append(' }')
         spec.extend(f' flexcontroller {group} range {lo:g} {hi:g} "{name}"'
@@ -157,7 +378,12 @@ def write_face(folder,reference,data,fitted,plans):
         if 'open' in motions:
             spec.append(' %bp_open = max(jaw_drop, (left_mouth_drop + right_mouth_drop) * 0.5)')
         if 'smile' in motions:
-            spec.append(' %bp_smile = (left_corner_puller + right_corner_puller) * 0.5')
+            rule='(left_corner_puller + right_corner_puller) * 0.5'
+            if 'mouth_motion' in data and 'open' in motions:
+                # Two absolute shapes share vertices. Keep their sum at one
+                # or less even when the game requests both at full strength.
+                rule=f'min({rule}, 1 - %bp_open)'
+            spec.append(' %bp_smile = '+rule)
         spec.append('}')
         qc=qc.replace('$body character "model0.smd"','\n'.join(spec))
     path.write_text(qc,encoding='ascii')
@@ -239,6 +465,12 @@ def pad_atlas(folder):
             repaired+=len(u)
     image.flush()
     return repaired
+
+
+def ink_pixels():
+    # The shell samples the middle of the unmipped swatch. Reserve its
+    # right quarter for a warmer, softer lip crease in the same draw call.
+    return (bytes((72,47,61))*12+bytes((107,101,151))*4)*16
 
 
 def outline_material(slot):

@@ -47,14 +47,15 @@ if ($pathWarning) { $Status.Text = "无法读取路径配置，请重新保存�
 # Keep the action bar fixed. On short screens compress only the section insets.
 function Update-StudioLayout {
     $compact = $window.ActualHeight -lt 705
-    $inline = $compact -and $window.ActualWidth -ge 830
+    $inline = $compact -and $window.ActualWidth -ge 1020
+    $QueuePanel.Width = if ($window.ActualWidth -lt 990) { 215 } else { 258 }
     $dock = if ($inline) { [Windows.Controls.Dock]::Left } else { [Windows.Controls.Dock]::Top }
     foreach ($field in $Survivor,$Quality,$Shading,$Voice,$VoiceGain) {
         [Windows.Controls.DockPanel]::SetDock($field.Parent.Children[0], $dock)
     }
-    $Form.Margin = if ($compact) { '24,4' } else { '24,10' }
+    $Form.Margin = if ($compact) { '12,4' } else { '14,12' }
     foreach ($card in $ImportArea,$ModelSection,$VoiceSection,$Results) {
-        $card.Padding = if ($compact -or $UseEnglishName.IsChecked) { '20,3' } else { '20,9' }
+        $card.Padding = if ($compact -or ($UseEnglishName.IsChecked -and $window.ActualHeight -lt 730)) { '14,3' } else { '16,10' }
     }
     $Portrait.Height = [Math]::Max(180, $window.ActualHeight - 341)
 }
@@ -62,7 +63,7 @@ $window.Add_SizeChanged({ Update-StudioLayout })
 $CharacterNumber.Add_SelectionChanged({
     $custom = $CharacterNumber.SelectedIndex -gt 0
     $NameLabel.Content = if ($custom) { '角色名（必填）' } else { '角色名（选填）' }
-    $RoleLabel.Content = if ($custom) { '动作骨架' } else { '替换幸存者' }
+    $RoleLabel.Content = if ($custom) { '动作骨架' } else { '替换幸存者 / 骨架' }
     if ($custom -and !$script:stockOptions) {
         $script:stockOptions = @($Arms.IsChecked,$Icons.IsChecked,$Actions.IsChecked,$FriendlyFire.IsChecked)
         $Arms.IsChecked = $true
@@ -113,7 +114,7 @@ function Show-StudioPaths([switch]$CheckOnly) {
     foreach ($type in [Windows.Controls.TextBox],[Windows.Controls.Label]) {
         $panel.Resources.Add($type, $window.FindResource($type))
     }
-    foreach ($button in $FindBlender,$FindGame,$FindPaks,$SavePaths,$CancelPaths) {
+    foreach ($button in $FindBlender,$FindGame,$FindPaks,$FindStudio,$FindUmodel,$SavePaths,$CancelPaths) {
         $button.Style = $window.FindResource([Windows.Controls.Button])
         $button.Height = 36
         $button.Width = 90
@@ -122,6 +123,14 @@ function Show-StudioPaths([switch]$CheckOnly) {
     $BlenderPath.Text = $env:BP_BLENDER
     $GamePath.Text = $env:L4D2_ROOT
     $PaksPath.Text = $env:BP_PAK_DIR
+    $StudioPath.Text = $env:BP_STUDIO_HOME
+    $UmodelPath.Text = $env:BP_UMODEL
+    $FindStudio.Add_Click({ Select-StudioFolder $StudioPath })
+    $FindUmodel.Add_Click({
+        $picker = New-Object Microsoft.Win32.OpenFileDialog
+        $picker.Filter = 'UModel|umodel_64.exe;umodel.exe|EXE|*.exe'
+        if ($picker.ShowDialog($panel)) { $UmodelPath.Text = $picker.FileName }
+    })
     $FindBlender.Add_Click({
         $picker = New-Object Microsoft.Win32.OpenFileDialog
         $picker.Filter = 'Blender 4.4|blender.exe'
@@ -131,7 +140,7 @@ function Show-StudioPaths([switch]$CheckOnly) {
     $FindPaks.Add_Click({ Select-StudioFolder $PaksPath })
     $SavePaths.Add_Click({
         try {
-            Save-StudioPaths $BlenderPath.Text $GamePath.Text $PaksPath.Text
+            Save-StudioPaths $BlenderPath.Text $GamePath.Text $PaksPath.Text $StudioPath.Text $UmodelPath.Text
             $panel.DialogResult = $true
         } catch {
             $PathHint.Foreground = '#AA3722'
@@ -237,10 +246,8 @@ function Reset-Preview {
     $Portrait.Cursor = 'Arrow'
     $Stats.Text = ''
     $ResultView.Visibility = 'Collapsed'
-    $Hint.Text = '模型已就绪'
     $ImportNote.Visibility = 'Visible'
     $ImportNote.Text = '生成后可查看角色全身、第一人称手臂和姿势检查。'
-    $Browse.Content = '更换模型'
     $PreviewCaption.Text = '绑定姿势 · 游戏内光照会变化'
     $IconStrip.Visibility = 'Collapsed'
     $Portrait.Source = $null
@@ -261,30 +268,25 @@ $SwapPreview.Add_Click({
         $SwapPreview.Content = '查看手臂'
     }
 })
-function Select-Blend([string]$path) {
-    if ((Test-Path -LiteralPath $path -PathType Leaf) -and [IO.Path]::GetExtension($path) -eq '.blend') {
-        $Blend.Text = [IO.Path]::GetFileName($path)
-        $Blend.ToolTip = $path
-        $Blend.Foreground = $window.Foreground
-        $Status.ToolTip = $null
-        $Status.Text = '已选择模型，可以开始生成。'
-        Reset-Preview
-        $Progress.Value = 0
-        $RunButton.IsEnabled = $true
-    }
-}
-function Open-BlendPicker {
+. (Join-Path $PSScriptRoot 'queue.ps1')
+function Select-Blend([string]$path) { Add-StudioFiles @($path) }
+$Browse.Add_Click({
     $dialog = New-Object Microsoft.Win32.OpenFileDialog
-    $dialog.Filter = 'BP Character Studio (*.blend)|*.blend'
+    $dialog.Title = '选择一个或多个蓝色协议存档'
+    $dialog.Multiselect = $true
+    $dialog.Filter = '角色存档和模型|*.json;*.blend|蓝色协议存档|*.json|Blender 模型|*.blend'
     if ($Blend.ToolTip -and (Test-Path -LiteralPath $Blend.ToolTip)) {
         $dialog.InitialDirectory = Split-Path -LiteralPath $Blend.ToolTip
+    } elseif ($env:BP_PAK_DIR) {
+        $state = [IO.Path]::GetFullPath((Join-Path $env:BP_PAK_DIR '..\..\..\data\state'))
+        if ([IO.Directory]::Exists($state)) { $dialog.InitialDirectory = $state }
     }
-    if ($dialog.ShowDialog($window)) { Select-Blend $dialog.FileName }
-}
-$Browse.Add_Click({ Open-BlendPicker })
-$window.Add_Drop({
+    if ($dialog.ShowDialog($window)) { Add-StudioFiles $dialog.FileNames }
+})
+$window.Add_PreviewDrop({
     if ($Browse.IsEnabled -and $_.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) {
-        Select-Blend ($_.Data.GetData([Windows.DataFormats]::FileDrop)[0])
+        $_.Handled = $true
+        Add-StudioFiles ($_.Data.GetData([Windows.DataFormats]::FileDrop))
     }
 })
 $BackButton.Add_Click({
@@ -298,7 +300,10 @@ $OpenButton.Add_Click({
 $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(300)
 function Toggle-Controls([bool]$enabled) {
-    $RunButton.IsEnabled = $enabled -and [bool]$Blend.ToolTip
+    $script:busy = !$enabled
+    $StopAfter.Visibility = if (!$enabled -and $script:batch.Count -gt 1) { 'Visible' } else { 'Collapsed' }
+    $Queue.IsEnabled = $enabled
+    Update-Queue
     $VoiceGain.IsEnabled = $enabled -and $Voice.SelectedIndex -ne 1
     $Arms.IsEnabled = $enabled
     $Icons.IsEnabled = $enabled -and $CharacterNumber.SelectedIndex -eq 0
@@ -364,101 +369,165 @@ function Show-Result([string]$path) {
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
 }
+function Get-ExportArguments($row) {
+    $opt = $row.Opt
+    $role = @($roles.Keys)[$opt.Survivor]
+    $preset = @('low','balanced','high')[$opt.Quality]
+    $sound = $voices[$opt.Voice]
+    $displayName = ($opt.CharacterName.Trim() -replace '\s+',' ')
+    if ($opt.CharacterNumber -gt 0 -and !$displayName) { throw '请先填写独立角色的名字。' }
+    if ($displayName -and ($displayName.Length -gt 24 -or $displayName -notmatch '^[\p{L}\p{N}_ .·-]+$' -or $displayName -match '^\d+$')) {
+        throw '角色名限 24 字，可用中英文、数字、空格和 _ . · -，不能全为数字。'
+    }
+    $englishNameValue = ''
+    $encoding = [Text.Encoding]::Default
+    if (!$opt.UseEnglishName -and $encoding.GetString($encoding.GetBytes($displayName)) -cne $displayName) {
+        $row.Opt.UseEnglishName = $true
+        throw '本机无法读取这个中文文件名。请填写文件英文名，例如 QingLan。游戏里的角色名会保留。'
+    }
+    if ($opt.UseEnglishName) {
+        $englishNameValue = $opt.EnglishName.Trim()
+        if ($englishNameValue -cnotmatch '^[A-Za-z0-9_-]{1,24}$' -or $englishNameValue -cnotmatch '[A-Za-z]') {
+            throw '请填写文件英文名，例如 QingLan。可带数字、下划线和短横线，最长 24 位。'
+        }
+    }
+    $arg = '"'+$PSScriptRoot+'\src\build.py"'
+    $arg += ' "'+$row.Path+'" --quality '+$preset
+    if ($row.Slot) { $arg += ' --character ' + $row.Slot + ' --save-sha256 ' + $row.Digest }
+    $arg += ' --style ' + @('toon','base')[$opt.Shading]
+    if ($displayName) { $arg += ' --name="' + $displayName + '"' }
+    if ($englishNameValue) { $arg += ' --english-name=' + $englishNameValue }
+    if ($opt.CharacterNumber -gt 0) { $arg += ' --number ' + $opt.CharacterNumber }
+    if (!$opt.ClothFit) { $arg += ' --no-clothing-fit' }
+    if (!$opt.Arms) { $arg += ' --no-arms' }
+    if (!$opt.Icons) { $arg += ' --no-icons' }
+    $arg += ' --voice-gain ' + @(0,8,12)[$opt.VoiceGain]
+    if (!$opt.Actions) { $arg += ' --keep-original' }
+    if ($opt.FriendlyFire -and $sound -ne 'off') { $arg += ' --friendly-fire' }
+    $arg += ' --role '+$role+' --voice '+$sound
+    return $arg
+}
+
+function Finish-Card([string]$statusText, [string]$message) {
+    $card = $script:batch[$script:cursor]
+    $card.Tag.Status = $statusText
+    $card.Tag.Message = $message
+    Update-Card $card
+    if ($script:task) { $script:task.Dispose(); $script:task = $null }
+    $script:cursor++
+}
+
+function Start-NextCard {
+    while ($script:cursor -lt $script:batch.Count) {
+        $card = $script:batch[$script:cursor]
+        $StopAfter.IsEnabled = $script:cursor + 1 -lt $script:batch.Count
+        $script:prefix = "[$($script:cursor+1)/$($script:batch.Count)] $($card.Tag.Title.Text)  ·  "
+        $script:result = $null
+        $card.Tag.Result = ''
+        $card.Tag.Message = ''
+        $card.Tag.Status = '生成中'
+        Update-Card $card
+        $Queue.SelectedItem = $card
+        $Queue.ScrollIntoView($card)
+        Reset-Preview
+        $Progress.Value = 100 * $script:cursor / $script:batch.Count
+        $Status.ToolTip = $null
+        $Status.Text = $script:prefix + '准备导出…'
+        $Hint.Text = '正在生成'
+        $ImportNote.Text = '生成完成后，点击左侧角色查看对应结果。'
+        try {
+            $script:task = New-StudioWorker $card.Tag.Command
+            $script:line = $script:task.StandardOutput.ReadLineAsync()
+            $script:errors = $script:task.StandardError.ReadToEndAsync()
+            $timer.Start()
+            return
+        } catch { Finish-Card '失败' $_.Exception.Message }
+    }
+    $timer.Stop()
+    Toggle-Controls $true
+    Show-Card $script:batch[-1]
+    if ($script:batch.Count -gt 1) {
+        $failed = @($script:batch | Where-Object { $_.Tag.Status -eq '失败' }).Count
+        $warnings = @($script:batch | Where-Object { $_.Tag.Status -eq '有提示' }).Count
+        $Progress.Value = 100
+        $Status.Text = "已生成 $($script:batch.Count-$failed) 个，其中 $warnings 个有提示，失败 $failed 个。点选角色查看详情。"
+        $Status.ToolTip = $Status.Text
+    }
+}
 $timer.Add_Tick({
     try {
         while ($script:line.IsCompleted) {
             $msg = $script:line.GetAwaiter().GetResult()
             if ($null -eq $msg) { break }
             if ($msg -match '^(\d+)%\s+(.+)$') {
-                $Progress.Value = [int]$Matches[1]
-                $Status.Text = $Matches[2]
-                if ($Progress.Value -eq 100) { $script:result = $Matches[2] }
+                $Progress.Value = (100 * $script:cursor + [int]$Matches[1]) / $script:batch.Count
+                $Status.Text = $script:prefix + $Matches[2]
+                if ([int]$Matches[1] -eq 100) { $script:result = $Matches[2] }
             }
             $script:line = $script:task.StandardOutput.ReadLineAsync()
         }
         if (!$script:task.HasExited -or !$script:line.IsCompleted) { return }
-        $timer.Stop()
         $errorText = $script:errors.GetAwaiter().GetResult()
-        if ($script:result) { Show-Result $script:result }
-        else { $Hint.Text = '生成失败'; $ImportNote.Text = '将鼠标移至错误提示查看详情'; $Status.Text = "生成失败。$errorText"; $Status.ToolTip = $errorText }
-        $script:task.Dispose()
-        Toggle-Controls $true
-    } catch {
-        $timer.Stop()
-        $Hint.Text = '无法显示结果，请检查输出目录'
-        $Status.Text = $_.Exception.Message
-        Toggle-Controls $true
-    }
+        if (!$script:result -or $script:task.ExitCode -notin 0,2) {
+            Finish-Card '失败' ("生成失败。$errorText".Trim())
+        } else {
+            $script:batch[$script:cursor].Tag.Result = $script:result
+            $outcome = if ($script:task.ExitCode -eq 2) { '有提示' } else { '已生成' }
+            Finish-Card $outcome $script:result
+        }
+    } catch { Finish-Card '失败' $_.Exception.Message }
+    Start-NextCard
 })
 function Start-StudioBuild {
-    try {
-        if (!$env:BP_BLENDER -or !$env:L4D2_ROOT -or ![IO.File]::Exists((Get-StudioPython $env:BP_BLENDER))) {
-            throw '请先在路径设置中选择 Blender 4.4 和求生之路 2。'
-        }
-        $role = @($roles.Keys)[$Survivor.SelectedIndex]
-        $preset = @('low','balanced','high')[$Quality.SelectedIndex]
-        $sound = $voices[$Voice.SelectedIndex]
-        $displayName = ($CharacterName.Text.Trim() -replace '\s+',' ')
-        if ($CharacterNumber.SelectedIndex -gt 0 -and !$displayName) { throw '请先填写独立角色的名字。' }
-        if ($displayName -and ($displayName -notmatch '^[\p{L}\p{N}_ .·-]+$' -or $displayName -match '^\d+$')) {
-            throw '角色名可用中英文、数字、空格和 _ . · -，不能全为数字。'
-        }
-        $englishNameValue = ''
-        $encoding = [Text.Encoding]::Default
-        if (!$UseEnglishName.IsChecked -and $encoding.GetString($encoding.GetBytes($displayName)) -cne $displayName) {
-            $UseEnglishName.IsChecked = $true
-            [void]$EnglishName.Focus()
-            throw '本机无法读取这个中文文件名。请填写文件英文名，例如 QingLan。游戏里的角色名会保留。'
-        }
-        if ($UseEnglishName.IsChecked) {
-            $englishNameValue = $EnglishName.Text.Trim()
-            if ($englishNameValue -cnotmatch '^[A-Za-z0-9_-]{1,24}$' -or $englishNameValue -cnotmatch '[A-Za-z]') {
+    if ($script:busy) { return }
+    Save-Card
+    $script:batch = @($Queue.Items | Where-Object { $_.Tag.Check.IsChecked })
+    if (!$script:batch.Count) { return }
+    if (!$env:L4D2_ROOT -or !$env:BP_BLENDER) { $Status.Text = '请先设置 Blender 和求生之路 2 路径。'; return }
+    foreach ($card in $script:batch) {
+        try {
+            $card.Tag.Command = Get-ExportArguments $card.Tag
+        } catch {
+            $Queue.SelectedItem = $card
+            $Queue.ScrollIntoView($card)
+            $OptionsScroll.ScrollToHome()
+            if ($card.Tag.Opt.UseEnglishName) {
+                $UseEnglishName.IsChecked = $true
                 [void]$EnglishName.Focus()
-                throw '请填写文件英文名，例如 QingLan。可带数字、下划线和短横线，最长 24 位。'
-            }
+            } else { [void]$CharacterName.Focus() }
+            $Status.Text = $Status.ToolTip = "$($card.Tag.Label)  $($_.Exception.Message)"
+            return
         }
-        $script:result = $null
-        $arg = '-u "'+$PSScriptRoot+'\src\build.py"'
-        $arg += ' "'+$Blend.ToolTip+'" --quality '+$preset
-        $arg += ' --style ' + @('toon','base')[$Shading.SelectedIndex]
-        if ($displayName) { $arg += ' --name="' + $displayName + '"' }
-        if ($englishNameValue) { $arg += ' --english-name=' + $englishNameValue }
-        if ($CharacterNumber.SelectedIndex -gt 0) { $arg += ' --number ' + $CharacterNumber.SelectedIndex }
-        if (!$ClothFit.IsChecked) { $arg += ' --no-clothing-fit' }
-        if (!$Arms.IsChecked) { $arg += ' --no-arms' }
-        if (!$Icons.IsChecked) { $arg += ' --no-icons' }
-        $arg += ' --voice-gain ' + @(0,8,12)[$VoiceGain.SelectedIndex]
-        if (!$Actions.IsChecked) { $arg += ' --keep-original' }
-        if ($FriendlyFire.IsChecked -and $sound -ne 'off') { $arg += ' --friendly-fire' }
-        $arg += ' --role '+$role+' --voice '+$sound
-        $p = New-Object Diagnostics.ProcessStartInfo
-        $p.FileName = Get-StudioPython $env:BP_BLENDER
-        $p.EnvironmentVariables['BP_STUDIO_GUI'] = '1'
-        $p.EnvironmentVariables['PYTHONUTF8'] = '1'
-        $p.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
-        $p.EnvironmentVariables['PYTHONDONTWRITEBYTECODE'] = '1'
-        $p.Arguments = $arg
-        $p.WorkingDirectory = $PSScriptRoot
-        $p.UseShellExecute = $false
-        $p.CreateNoWindow = $true
-        $p.RedirectStandardOutput = $true
-        $p.RedirectStandardError = $true
-        $p.StandardOutputEncoding = [Text.Encoding]::UTF8
-        $p.StandardErrorEncoding = [Text.Encoding]::UTF8
-        $script:task = [Diagnostics.Process]::Start($p)
-        $script:line = $script:task.StandardOutput.ReadLineAsync()
-        $script:errors = $script:task.StandardError.ReadToEndAsync()
-        $Progress.Value = 0
-        Reset-Preview
-        $Status.ToolTip = $null
-        $Status.Text = '准备导出…'
-        $Hint.Text = '正在转换模型…'
-        $ImportNote.Text = '正在生成 MOD，请留意窗口底部的进度。'
-        Toggle-Controls $false
-        $timer.Start()
-    } catch { $Status.Text = $_.Exception.Message; Toggle-Controls $true }
+    }
+    Toggle-Controls $false
+    $StopAfter.Content = '停止排队'
+    foreach ($card in $script:batch) {
+        $card.Tag.PreviousStatus = $card.Tag.Status
+        $card.Tag.Status = '排队中'
+        Update-Card $card
+    }
+    $script:cursor = 0
+    Start-NextCard
 }
 $RunButton.Add_Click({ Start-StudioBuild })
+$StopAfter.Add_Click({
+    for ($i=$script:cursor+1; $i -lt $script:batch.Count; $i++) {
+        $pending = $script:batch[$i]
+        $pending.Tag.Status = $pending.Tag.PreviousStatus
+        Update-Card $pending
+    }
+    $script:batch = @($script:batch[0..$script:cursor])
+    $StopAfter.IsEnabled = $false
+    $StopAfter.Content = '当前完成后停止'
+    $script:prefix = "$($script:activeCard.Tag.Title.Text)  ·  "
+})
+$window.Add_Closing({
+    if ($script:busy) {
+        $_.Cancel = $true
+        $Status.Text = '当前角色正在生成，请等它完成后关闭。'
+        if ($StopAfter.IsEnabled -and $StopAfter.IsVisible) { $Status.Text += '可用「停止排队」跳过后续角色。' }
+    }
+})
 if ($CheckUI) {
     [void](Show-StudioPaths -CheckOnly)
     if ($Survivor.Items.Count -ne 8 -or $Voice.Items.Count -ne 14 -or $Quality.SelectedIndex -ne 1 -or !$ClothFit.IsChecked -or !$Arms.IsChecked -or !$Icons.IsChecked -or $Shading.SelectedIndex -ne 0) { throw 'Invalid choices' }

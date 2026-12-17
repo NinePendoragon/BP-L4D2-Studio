@@ -1,8 +1,10 @@
 # BP L4D2 Studio · 求生之路 2 MOD 工坊
 
-这是 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。它把导出器生成的 `.blend` 模型做成《求生之路 2》能加载的 `.vpk` 角色包。
+这是 [BP Character Studio](https://github.com/NinePendoragon/BP-Character-Studio) 的可选插件。RC34 支持从《蓝色协议》JSON 存档直接批量生成《求生之路 2》角色 VPK，也保留了完整 `.blend` 模型入口。
 
-**RC29 暗处描边与实验性语音表情**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.29/BP-L4D2-Studio-1.0.0-rc.29-trial.zip) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
+在工坊点「添加存档」或拖入多份存档。文件中的每个角色各占一行，可以分别设置名字、幸存者骨架、独立编号、精度和语音。勾选需要的行，点「生成所选」。Blender 4.4 在后台运行，临时模型自动清理。[查看批量导出步骤](TRIAL.md#打开工坊)
+
+**RC34 存档批量导出**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.34/BP-L4D2-Studio-1.0.0-rc.34-trial.zip) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
 
 重新导出角色后，近景描边会随环境光变暗，脸部轮廓也更细。混合房间试用按 BP 语音音量驱动下颌，部分角色的嘴部开合仍不明显。服主需要重新制作动作组件和分发包。工坊不含游戏、角色或语音资源。
 
@@ -20,8 +22,8 @@
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
-| 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [导出模型并打开工坊](TRIAL.md#打开工坊) |
-| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC29 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.29/BP-L4D2-Studio-1.0.0-rc.29-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
+| 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [在 RC34 工坊添加存档](TRIAL.md#打开工坊) |
+| 已有完整的 `.blend`，想自己制作 MOD | [下载 RC34 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0-rc.34/BP-L4D2-Studio-1.0.0-rc.34-trial.zip) → [打开工坊](TRIAL.md#打开工坊) |
 | 给本地房间或云服装独立角色 | [房主、玩家和服主各装什么](TRIAL.md#安装独立角色) |
 | 让所有佐伊自动换成一个外观，连手臂和头像一起换 | [原版替换](TRIAL.md#原版替换) |
 | 升级旧版、加语音或排查问题 | [升级工坊](TRIAL.md#升级工坊) · [加语音](TRIAL.md#可选语音) · [按现象排查](TRIAL.md#按现象排查) |
@@ -30,7 +32,7 @@
 
 假设你和朋友想分别扮演「晴岚」和「星遥」。两人都能用佐伊的动作，外观各选各的。**09 是角色编号，任何玩家都能选，无需等到第九个人加入。**
 
-1. **制作人**用两份不同的模型各生成一次。第一次选「独立角色 09 号」，填「晴岚」。第二次选「独立角色 10 号」，填「星遥」。先选「仅生成模型包」。每次完成后都点「打开输出目录」，取出对应的 VPK。
+1. **制作人**添加两个角色，分别设为「独立角色 09 号」晴岚和「独立角色 10 号」星遥。都选「仅生成模型包」，勾选两行后点「生成所选」。完成后逐行点「打开输出目录」取出对应的 VPK。
 2. **每位玩家**都把 `BP-09-晴岚.vpk` 和 `BP-10-星遥.vpk` 两个文件放进游戏的 `left4dead2/addons`，在「附加内容」中启用。本地开房的房主也这样装一次。
 3. **用独立服务器开房时**，服主还要把同样两个文件放进服务端的 `left4dead2/addons` 并重启。这种安装方式不会自动下载。
 4. **进入地图后**，在游戏聊天栏发 `!bp` 看名单。你发 `!bp 9`，朋友发 `!bp 10`。面对面看对方的外观，再交换编号试一次。发 `!bp 0` 恢复。

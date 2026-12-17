@@ -18,11 +18,11 @@ FILES=[
     'BP-L4D2-Studio.exe','launcher/Studio.cs',
     'launcher/build.cmd',
     'BP-L4D2-Studio.cmd','build.cmd','build.ps1','settings.ps1','settings.xaml',
-    'studio.ps1','studio.xaml','poses.xaml','docs/studio.png','docs/stock.png','LICENSE','NOTICE.txt','TRIAL.md',
+    'studio.ps1','queue.ps1','studio.xaml','poses.xaml','docs/studio.png','docs/stock.png','LICENSE','NOTICE.txt','TRIAL.md',
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
     'voice/packages.lock.json','voice/scenes.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc17.nut','src/scenes_rc17.nut',
 ]
-MODULES='actions arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack look garments motion palette portraits preview source stock worker'
+MODULES='save_bridge actions arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack look garments motion palette portraits preview source stock worker'
 
 
 def scan_bytes(name,data):

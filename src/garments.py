@@ -168,8 +168,17 @@ def adjust(data):
     return points,weights,normals
 
 
+def nearest_distance(points,targets):
+    """Minimum distance to the other surface with bounded working memory."""
+    result=np.full(len(points),np.inf)
+    for start in range(0,len(targets),64):
+        delta=points[:,None]-targets[start:start+64]
+        result=np.minimum(result,np.einsum('ijk,ijk->ij',delta,delta).min(1))
+    return np.sqrt(result)
+
+
 def bend_weights(data,weights):
-    """Smooth hip and knee bends without moving bind-pose vertices or pivots."""
+    """Smooth shoulder, hip and knee bends without moving bind-pose vertices or pivots."""
     if 'material_names' not in data:
         return weights
     names=list(data['names'])
@@ -206,6 +215,32 @@ def bend_weights(data,weights):
     smooth_fabric(data,out,skin,.92*skin*ramp((height+.45)/.2))
     if rear.any():
         smooth_fabric(data,out,coat,.98*coat*ramp((-height-.01)/.26)*ramp((depth+.02)/.18))
+    if 'rest_axes' in data:
+        # Distribute the bend across neighbouring sleeve and skin triangles.
+        # Leave the bind pose, collar accessories and lower arm untouched.
+        upper_skin=select(lambda n:'_bdu_' in n and '_skin_' in n)
+        top=upper_skin|coat
+        for side in ('Left','Right'):
+            pivot=joints.get(side+'UpperArm')
+            elbow=joints.get(side+'LowerArm')
+            if pivot is None or elbow is None:
+                continue
+            length=np.linalg.norm(elbow-pivot)
+            if length<1e-6:
+                continue
+            radius=np.linalg.norm(points-pivot,axis=1)/length
+            mask=top&(radius<.65)
+            strength=mask*ramp((.51-radius)/.20)
+            # A stitched sleeve has coincident arm and cloth vertices.
+            # Anchor their neighbourhood so the two layers bend together.
+            zone=mask&(weights[:,names.index(side+'UpperArm')]>.5)
+            arm=points[zone&upper_skin]
+            cloth=points[zone&coat]
+            if len(arm) and len(cloth):
+                seam=arm[nearest_distance(arm,cloth)<.004*length]
+                if len(seam):
+                    strength[mask]*=ramp(nearest_distance(points[mask],seam)/(.26*length))
+            smooth_fabric(data,out,mask,strength)
     return out
 
 

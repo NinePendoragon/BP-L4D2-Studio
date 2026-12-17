@@ -16,8 +16,12 @@
     <DockPanel><Button Name="FindBlender" Content="选择文件" DockPanel.Dock="Right"/><TextBox Name="BlenderPath"/></DockPanel>
     <Label Target="{Binding ElementName=GamePath}" Content="求生之路 2 根目录（包含 bin 和 sdk_content）" Margin="0,10,0,0"/>
     <DockPanel><Button Name="FindGame" Content="选择目录" DockPanel.Dock="Right"/><TextBox Name="GamePath"/></DockPanel>
-    <Label Target="{Binding ElementName=PaksPath}" Content="蓝色协议 Content\Paks 目录（仅生成模型时可留空）" Margin="0,10,0,0"/>
+    <Label Target="{Binding ElementName=PaksPath}" Content="蓝色协议 Content\Paks 目录（存档转换或语音需要）" Margin="0,10,0,0"/>
     <DockPanel><Button Name="FindPaks" Content="选择目录" DockPanel.Dock="Right"/><TextBox Name="PaksPath"/></DockPanel>
+    <Label Target="{Binding ElementName=StudioPath}" Content="BP Character Studio 主目录（自动识别，也可手动指定）" Margin="0,10,0,0"/>
+    <DockPanel><Button Name="FindStudio" Content="选择目录" DockPanel.Dock="Right"/><TextBox Name="StudioPath"/></DockPanel>
+    <Label Target="{Binding ElementName=UmodelPath}" Content="UModel 可执行文件（默认沿用主工坊设置）" Margin="0,10,0,0"/>
+    <DockPanel><Button Name="FindUmodel" Content="选择文件" DockPanel.Dock="Right"/><TextBox Name="UmodelPath"/></DockPanel>
    </StackPanel>
   </Border>
  </DockPanel>

@@ -11,7 +11,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
 import actions
-from arms import smooth_skin, split_corners
+from arms import smooth_skin, split_corners, cuff_falloff
 from garments import adjust
 from motion import intersects
 from palette import protect_highlights
@@ -241,6 +241,14 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             actions.allowed_actions('coach',{'adrenaline':[[path]]})
 
+    def test_short_cuff_preserves_pleats_but_long_panels_gather(self):
+        offset=np.array([.08,-.08,-.32,-.62,.05])
+        drop=np.array([.35,.36,.38,.32,.67])
+        amount=cuff_falloff(offset,drop,1.)
+        np.testing.assert_array_equal(amount[[0,1,3,4]],[0.,0.,1.,1.])
+        self.assertTrue(0.<amount[2]<1.)
+        np.testing.assert_allclose(amount,cuff_falloff(offset*.19,drop,.19))
+
     def test_glove_edge_patterns(self):
         active=(np.arange(8)[:,None] & (1<<np.arange(3)))>0
         parent,indices=split_corners(active)
@@ -276,6 +284,22 @@ class ExportTests(unittest.TestCase):
         # Material boundaries must not grow unmatched midpoints.
         out=smooth_skin(xyz,faces,uv,slots,weights,normals,np.array([True,False]))
         np.testing.assert_array_equal(out[1],faces)
+
+    def test_shoulder_recovers_original_rest_pose(self):
+        from source import fit_shoulder
+        t=np.linspace(0.,1.,11)
+        original=np.tile([.04,.02,.03],(len(t),1))
+        for sign in (-1,1):
+            axis=np.array([sign,0.,0.])
+            native=np.array([sign*.7,0.,-.7])
+            straight=rotation(native,axis)
+            local=original+t[:,None]*(original@straight.T-original)
+            bent=local+t[:,None]*(local@straight-local)
+            delta,_=fit_shoulder(native,axis,straight.T,np.eye(3),local,t,np.zeros(3),1.)
+            np.testing.assert_allclose(bent+delta,original,atol=1e-8)
+            end=np.array([axis])
+            delta,_=fit_shoulder(native,axis,straight.T,np.eye(3),end,np.ones(1),np.ones(3),1.)
+            np.testing.assert_allclose(delta,0.,atol=1e-8)
 
     def test_shoulder_frame_preserves_arm_radius(self):
         torso=rotation(np.array([0,0,1]),np.array([0,.07,1]))

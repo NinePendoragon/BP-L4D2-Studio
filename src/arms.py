@@ -265,6 +265,16 @@ def fit_bands(xyz,faces,w,skin,rings,dst):
         xyz[ids]=original+amount*radial
 
 
+def cuff_falloff(extent,drop,length):
+    """Reserve the wrist end of short cuffs. Gather only long hanging cloth."""
+    # A cuff can reach a third of the forearm length below the wrist.
+    # Pulling its underside back with the drape tears the circular opening.
+    t=np.clip((np.abs(extent)/length-.18)/.25,0.,1.)
+    h=np.clip((drop-.43)/.18,0.,1.)
+    a=np.maximum(t,h)
+    return a*a*(3.-2.*a)
+
+
 def one_side(data,bones,side,high=False):
     names=list(data['names'])
     labels=[side+p for p in PARTS]
@@ -321,6 +331,9 @@ def one_side(data,bones,side,high=False):
         mass=w[region,1]+w[region,2]
         w[region,2]=mass*(t*t*(3.-2*t))[region]
         w[region,1]=mass-w[region,2]
+        loose=cuff_falloff(extent,drop,length)
+        drape*=loose
+        drop=.21+(drop-.21)*loose
         drape[hand]=0
         drop[hand]=0
     gather=np.maximum(0,extent+.14*length)*.77+.08*length
@@ -382,6 +395,11 @@ def one_side(data,bones,side,high=False):
     if high:
         palm &= hand | fingers
         panel=~(hand|fingers)
+        # Preserve relief between folds on deep cuffs. A fixed radial
+        # clamp flattens the outer and inner fabric onto the same cylinder.
+        short=panel & (extent>-.44*length)
+        blend=(1.-loose[short,None])
+        compression[short]*=1.-.25*blend
         xyz[panel]-=np.maximum(0.,along[panel]-forearm+.38)[:,None]*axis
         mass=w[panel,2:].sum(1)
         w[panel,1]+=mass

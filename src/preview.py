@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from look import diffuse
+from look import diffuse, ink_pixels
 from portraits import framing, SIZES, incap_panel
 args = sys.argv[sys.argv.index("--")+1:]
 folder, target = (Path(p).resolve() for p in args[:2])
@@ -30,19 +30,32 @@ for kind in ['body','cutout','glass','ink']:
     if kind=='ink':
         tree=mat.node_tree
         tree.links.remove(em.inputs[0].links[0])
-        em.inputs[0].default_value=(.047,.028,.065,1)
+        # The right quarter of the exported outline texture carries the lip crease.
+        split=nodes.new('ShaderNodeSeparateXYZ')
+        link(nodes.new('ShaderNodeTexCoord').outputs['UV'],split.inputs[0])
+        lip=nodes.new('ShaderNodeMath')
+        lip.operation='GREATER_THAN'
+        link(split.outputs['X'],lip.inputs[0])
+        lip.inputs[1].default_value=.75
+        tint=nodes.new('ShaderNodeMixRGB')
+        link(lip.outputs[0],tint.inputs[0])
+        tint.inputs[1].default_value=(.047,.028,.065,1)
+        rgb=np.array(list(ink_pixels()[-3:])[::-1])/255.
+        tint.inputs[2].default_value=(*(.55*((rgb+.055)/1.055)**2.4),1)
+        link(tint.outputs[0],em.inputs[0])
+    # Like the exported VMT, hide reversed faces inside the mouth.
+    if kind in ('ink','body'):
         mix=nodes.new('ShaderNodeMixShader')
         link(nodes.new('ShaderNodeNewGeometry').outputs['Backfacing'],mix.inputs[0])
         link(em.outputs[0],mix.inputs[1])
         link(nodes.new('ShaderNodeBsdfTransparent').outputs[0],mix.inputs[2])
         link(mix.outputs[0],out.inputs[0])
-    elif kind!='body':
+    else:
         mix=nodes.new('ShaderNodeMixShader')
         link(tex.outputs['Alpha'],mix.inputs[0])
         link(nodes.new('ShaderNodeBsdfTransparent').outputs[0],mix.inputs[1])
         link(em.outputs[0],mix.inputs[2])
         link(mix.outputs[0],out.inputs[0])
-    else: link(em.outputs[0],out.inputs[0])
     mesh.materials.append(mat)
 def load_geometry(mesh,data):
     mesh.clear_geometry()

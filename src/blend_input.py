@@ -245,6 +245,11 @@ def set_t_pose(obj, rig):
     skin = next(m for m in obj.modifiers if m.type == "ARMATURE")
     for side, sign in (("Left", 1), ("Right", -1)):
         target = Vector((sign, 0, 0))
+        # Retain the authored arm axis. The shoulder crosses this bend twice
+        # when we go from the original A pose to T and then to a survivor.
+        arm = rig.pose.bones[side + "UpperArm"]
+        axis = rig.pose.bones[side + "LowerArm"].head - arm.head
+        rig[side + "RestAxis"] = tuple(rig.matrix_world.to_3x3() @ axis)
         for segment, child in (("UpperArm", "LowerArm"), ("LowerArm", "Hand")):
             bone = rig.pose.bones[side + segment]
             end = rig.pose.bones[side + child]

@@ -1,5 +1,7 @@
 """Prepare a neutral Studio mesh and one shared, unlit colour/coverage atlas in Blender."""
 import json
+import struct
+import zlib
 from pathlib import Path
 import sys
 
@@ -285,9 +287,10 @@ def head_ink(obj,rig):
     return True
 
 
-def detail_group(tmp):
+def detail_group(tmp, pin_face=False):
+    from look import facial_material
     # In the collapse modifier low weights increase edge cost. A zero pins
-    # both ends, so reserve it for very small, disconnected facial features.
+    # both ends. Lock the facial islands that are shared by the other LODs.
     group=tmp.vertex_groups.new(name="BP reduction")
     sets=[set() for _ in tmp.data.materials]
     for polygon in tmp.data.polygons:
@@ -297,10 +300,74 @@ def detail_group(tmp):
         weight=(.015 if any(t in name for t in ('_eye','_brw_','_nose_','_mouth'))
                 else .10 if '_fac_' in name else .68 if '_har_' in name
                 else .80 if '_glv_' in name else 1.)
+        if pin_face and facial_material(name):
+            weight=0.
         ids=sets[slot]
         if ids:
             group.add(sorted(ids),weight,'REPLACE')
     return group
+
+
+def native_mouth(obj,scene):
+    """Sample the embedded inverse binds using cached BP Studio mouth tracks."""
+    import base64,os,re
+    from copy import deepcopy
+    text=scene.get('bp_native_face_skin')
+    if not text or 'bp_face_vertex_id' not in obj.data.attributes:
+        return
+    name=json.loads(scene.get('bp_part_meshes','{}')).get('mouth','')
+    match=re.fullmatch(r'SK_CH_([FM]\d{3})_mou_\d+_(\d{3})',name)
+    if not match:
+        return
+    family,variant=match.groups()
+    home=Path(os.environ['BP_STUDIO_HOME']) if os.environ.get('BP_STUDIO_HOME') else Path(__file__).resolve().parents[2]/'bp-character-studio'
+    if not (home/'vrc/native_face.py').is_file():
+        return
+    # No asset extraction during L4D2 export. Prefer an exact cached pose.
+    roots=[home/'.c',home/'character-cache/pak-versions']
+    if os.environ.get('BP_ASSET_CACHE'):
+        roots.insert(0,Path(os.environ['BP_ASSET_CACHE'])/'pak-versions')
+    # Use the matching F100 rig as a fallback for the 001 part.
+    # Only the motion is shared. Geometry comes from the saved character.
+    variants=[variant]
+    if family=='F100' and variant=='001':
+        variants.append('101')
+    for suffix in variants:
+        leaf=f'body-shape/UmodelSaved/Game/Facial/{family}/Mouth/PO_CH_{family}_mou_{suffix}.uasset'
+        choices=[p for root in roots for p in root.glob('*/'+leaf) if p.with_suffix('.uexp').is_file()]
+        if choices:
+            break
+    if not choices:
+        return
+    path=max(choices,key=lambda p:p.stat().st_mtime_ns)
+    original=sys.path[:]
+    try:
+        sys.path[:0]=[str(home),str(home/'vrc')]
+        from face_shape import read_poses,apply_poses
+        from native_face import FaceSurface,face_mapping
+        tracks=read_poses(path)
+        surface=FaceSurface(zlib.decompress(base64.b85decode(bpy.data.texts[text].as_string())))
+        ids=np.empty(len(obj.data.vertices),np.int32)
+        obj.data.attributes['bp_face_vertex_id'].data.foreach_get('value',ids)
+        world=np.asarray(obj.matrix_world)
+        pos=array(obj.data.vertices,'co',3)@world[:3,:3].T+world[:3,3]
+        selected,src,axes=face_mapping(ids,pos,surface.neutral,surface.outlines)
+        use=~surface.outlines[src]
+        src=src[use]
+        result={'base':pos[selected[use]]}
+        for label in ('M_shout_03','M_smile_01'):
+            nodes=deepcopy(surface.nodes)
+            changed=apply_poses(nodes,{},None,expression_layers=[(tracks[label],1.)])
+            deltas={}
+            for i,node in enumerate(nodes):
+                if node['name'] in changed:
+                    matrix=np.array(node['matrix']).reshape(4,4).T
+                    deltas[node['name']]=np.linalg.solve(surface.local[i],matrix)
+            result[label]=(surface.evaluate(deltas)-surface.neutral)[src]@axes
+        print('BP mouth',name,'using',path.stem,flush=True)
+        return result
+    finally:
+        sys.path[:]=original
 
 
 def movement(obj):
@@ -324,7 +391,7 @@ def movement(obj):
     return result.clip(0,1)
 
 
-def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
+def geometry(obj, rig, dest, kinds, level, ratio, ink=None, mouth_samples=None):
     tmp = obj.copy()
     tmp.data = obj.data.copy()
     bpy.context.collection.objects.link(tmp)
@@ -334,7 +401,7 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
     joined=stitch_skin(tmp.data,regions)
     print('LOD',level,'joined skin vertices',joined,flush=True)
     if ratio < .999:
-        detail=detail_group(tmp) if level in (0,1) else None
+        detail=detail_group(tmp, level==0) if level in (0,1) else None
         mod = tmp.modifiers.new("Distance", "DECIMATE")
         if detail:
             mod.vertex_group=detail.name
@@ -382,12 +449,17 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
     uv=uv[loops]
     body_count=len(faces)
     controls=movement(tmp)[used]
+    from look import mouth_deltas
+    poses=mouth_deltas(mouth_samples,xyz,faces,material_names[material_ids],eye_vertices)
+    if mouth_samples and not poses:
+        print('原始口型与当前网格不一致，使用基础口型',flush=True)
     if ink is not None:
         from look import silhouette
         ink=silhouette(xyz,faces,weights,material_names[material_ids],names)
     if ink is not None:
         p,n,f,w,source=ink
         controls=np.concatenate([controls,controls[source]])
+        poses={key:np.concatenate([v,v[source]]) for key,v in poses.items()}
         faces=np.concatenate([faces,f+len(xyz)])
         xyz=np.concatenate([xyz,p])
         weights=np.concatenate([weights,w])
@@ -396,41 +468,12 @@ def geometry(obj, rig, dest, kinds, level, ratio, ink=None):
         slots=np.concatenate([slots,np.full(len(f),'ink')])
         material_ids=np.append(material_ids,np.full(len(f),len(material_names),np.int32))
         material_names=np.append(material_names,'BP_ink')
-    np.savez(dest/f"mesh{level}.npz",controls=controls,material_ids=material_ids,material_names=material_names,
+    axes=np.array([rig[side+'RestAxis'] for side in ('Left','Right')])
+    mouth=json.loads(bpy.context.scene.get("bp_part_meshes","{}")).get("mouth","")
+    np.savez(dest/f"mesh{level}.npz",mouth_mesh=mouth,rest_axes=axes,controls=controls,material_ids=material_ids,material_names=material_names,
              eye_vertices=eye_vertices,xyz=xyz, normals=normals, faces=faces,
-             uv=uv, slots=slots, names=names, weights=weights, joints=joints)
+             uv=uv, slots=slots, names=names, weights=weights, joints=joints, **poses)
     return body_count, int((~keep).sum())
-
-
-def reuse_detail(dest):
-    """Keep complete face and hair islands at mid range. Identical SMD
-    corners share one VVD record across distances. Avoid mixing individual
-    triangles between independently simplified surfaces."""
-    with np.load(dest/'mesh0.npz') as f:
-        near=dict(f)
-    materials=list(near['material_names'])
-    core=[i for i,n in enumerate(materials) if any(k in n.lower() for k in
-            ('_fac_', '_har_', '_eye', '_brw_', '_mouth','_hat_','_sho_'))]
-    path=dest/'mesh1.npz'
-    with np.load(path) as f:
-        data=dict(f)
-    keep=~np.isin(data['material_ids'],core)
-    add=np.isin(near['material_ids'],core)
-    if not add.any() or not keep.any():
-        return len(data['faces'])
-    if keep.sum()+add.sum()>=len(near['faces']):
-        return len(data['faces'])
-    faces=np.vstack([data['faces'][keep],near['faces'][add]+len(data['xyz'])])
-    used,idx=np.unique(faces.ravel(),return_inverse=True)
-    data['faces']=idx.reshape(-1,3).astype(np.int32)
-    for name in ('uv','normals','material_ids','slots'):
-        data[name]=np.concatenate([data[name][keep],near[name][add]])
-    for name in ('xyz','weights','controls'):
-        data[name]=np.concatenate([data[name],near[name]])[used]
-    eyes=[i for i,n in enumerate(materials) if '_eye_' in n.lower()]
-    data['eye_vertices']=np.unique(data['faces'][np.isin(data['material_ids'],eyes)])
-    np.savez(path,**data)
-    return len(faces)
 
 
 def main():
@@ -446,6 +489,12 @@ def main():
     size, budgets = {"low":(1024,[22000,11000,5500]),"balanced":(2048,[36000,18000,8500]),
                      "high":(4096,[36000,18000,8500])}[preset]
     obj,rig = character.convert_rig(body)
+    try:
+        samples=native_mouth(obj,scene)
+    except (ImportError,OSError,KeyError,ValueError,IndexError,AttributeError,RuntimeError,
+            TypeError,ArithmeticError,np.linalg.LinAlgError,zlib.error,struct.error) as exc:
+        print('无法读取本机 BP Studio 表情，使用基础口型',exc,flush=True)
+        samples=None
     if preset!='low':
         budgets=[36000,13000,6000] if reduced else [50000,12500,5500]
     if 'tight' in options:
@@ -462,7 +511,7 @@ def main():
     if preset=='high' and 'hands' in options and count>budgets[0]:
         geometry(obj,rig,dest,kinds,'Hands',1.)
         (dest/'meshHands.npz').replace(dest/'hands-source.npz')
-    counts = [geometry(obj,rig,dest,kinds,i,min(1,b/count),ink if i==0 else None) for i,b in enumerate(budgets)]
+    counts = [geometry(obj,rig,dest,kinds,i,min(1,b/count),ink if i==0 else None,samples if i==0 else None) for i,b in enumerate(budgets)]
     # Estimate the split vertex count across all three LODs before running
     # the compiler. Dense outfits can exceed the shared limit even at 36k.
     # Reuse the current bake and full hand source, only rebuild body geometry.
@@ -478,15 +527,27 @@ def main():
             ratio=max(.48, min(.92,58000/total))
             budgets=[int(b*ratio) for b in budgets]
             print('Dense body: estimated split vertices',total,'new budgets',budgets,flush=True)
-            counts=[geometry(obj,rig,dest,kinds,i,b/count,ink if i==0 else None) for i,b in enumerate(budgets)]
+            counts=[geometry(obj,rig,dest,kinds,i,b/count,ink if i==0 else None,samples if i==0 else None) for i,b in enumerate(budgets)]
     triangles, markers = zip(*counts)
-    if preset!='low' and not reduced and count<=budgets[0]:
-        triangles=(triangles[0],reuse_detail(dest),triangles[2])
+    if preset!='low':
+        from look import reuse_detail
+        with np.load(dest/'mesh0.npz') as f:
+            near=dict(f)
+        counts=[triangles[0]]
+        for level in (1,2):
+            path=dest/f'mesh{level}.npz'
+            with np.load(path) as f:
+                data=reuse_detail(near,dict(f),level==1 and not reduced and count<=budgets[0],
+                                  shoulders=level==1)
+            np.savez(path,**data)
+            counts.append(len(data['faces']))
+        triangles=tuple(counts)
     with np.load(dest/'mesh0.npz') as mesh:
         ink_count=int((mesh['slots']=='ink').sum())
+        native_poses='M_shout_03' in mesh and 'M_smile_01' in mesh
     from look import pad_atlas
     padded=pad_atlas(dest)
-    summary = dict(extended_texels=padded,style=style,baked_materials=shaded,triangles=triangles,removed_markers=markers,texture=size,gender=meta.get("gender"),voice_id=meta.get("voice_id"),
+    summary = dict(native_mouth=native_poses,extended_texels=padded,style=style,baked_materials=shaded,triangles=triangles,removed_markers=markers,texture=size,gender=meta.get("gender"),voice_id=meta.get("voice_id"),
                    source_triangles=count,removed_outline=bool(removed and not ink_count),
                    outline_triangles=ink_count,
                    detail_uv=size>=2048,compact_mesh=reduced)

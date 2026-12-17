@@ -24,7 +24,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, expose
 from audio import build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.29'
+VERSION='1.0.0-rc.34'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -184,7 +184,7 @@ def materials(folder, addon, slot, kinds):
         # A tiny opaque swatch avoids sampling the colour atlas on the
         # inverted head shell. Default backface culling is essential.
         header=struct.pack('<BBB5xHHHHBB',0,0,2,0,0,16,16,24,32)
-        (folder/'ink.tga').write_bytes(header+bytes((72,47,61))*256)
+        (folder/'ink.tga').write_bytes(header+look.ink_pixels())
         (folder/'ink.txt').write_text('nomip 1\nnolod 1\nnocompress 1\n',encoding='ascii')
         run(folder,[BIN/'vtex.exe','-nopause','-nop4','-game',folder/'game',
                     '-outdir',textures,folder/'ink.tga'],'ink')
@@ -216,6 +216,9 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
     for level in range(3):
         with np.load(folder/f'mesh{level}.npz') as archive:
             data=dict(archive)
+        if level==0:
+            outline=bool(np.any(data['slots']=='ink'))
+        look.neutral_mouth(data,outline)
         look.clean(data)
         if level==0:
             # A sparse LOD can lose a small skin patch. Keep the same fit at all distances.
@@ -235,7 +238,7 @@ def compile_model(folder,role,adjust_clothing=True,character=None):
         if 'controls' in data:
             fitted=look.secondary(data,bones,fitted,level,plans)
             if level==0:
-                motions=look.write_face(folder,reference,data,fitted,plans)
+                motions=look.write_face(folder,reference,data,fitted,plans,rot.T*scale)
         kinds.update(write_mesh(folder/f'model{level}.smd',data,bones,*fitted))
         if level==0:
             face_keys=list(motions)
@@ -372,17 +375,28 @@ def build(args):
 
 def build_model(args,stage,out):
     character=actions.CHARACTERS[args.number-1] if args.number else None
-    blend=args.blend.resolve()
-    if blend.suffix.lower()!='.blend' or not blend.is_file():
-        raise ValueError("请选择已有的 .blend 文件")
+    source=blend=args.blend.resolve()
+    if source.suffix.lower() not in ('.json','.blend') or not source.is_file():
+        raise ValueError("请选择蓝色协议 JSON 存档或 .blend 文件")
     for p in (BLENDER,KIT,GAME/'left4dead2/gameinfo.txt',*(BIN/(n+'.exe') for n in ['studiomdl','vtex','vpk'])):
         if not p.is_file():
             raise FileNotFoundError(str(p))
-    progress(5,'读取模型、恢复绑定姿势并烘焙图集')
+    origin={'source':source.name}
+    if source.suffix.lower()=='.json':
+        import save_bridge
+        digest, (_, (slot, _))=save_bridge.selected(source,args.character,args.save_sha256)
+        scripts=save_bridge.prepare_environment()
+        origin.update(source_slot=slot,source_sha256=digest)
+        progress(3,f'读取存档中的第 {slot} 个角色，组装外观与服装')
+        blender(stage,'save_bridge',scripts,source,str(slot),digest)
+        blend=stage/'input.blend'
+    elif getattr(args,'character',None) is not None or getattr(args,'save_sha256',None):
+        raise ValueError('只有 JSON 存档支持角色编号和存档校验')
+    progress(8,'读取模型、恢复绑定姿势并烘焙图集')
     hands=['hands'] if args.arms and args.quality=='high' else []
     blender(stage,'bake',args.quality,args.style,*hands,blend=blend)
     meta=json.loads((stage/'mesh.json').read_text())
-    meta.update(role=args.role,quality=args.quality,source=blend.name)
+    meta.update(role=args.role,quality=args.quality,**origin)
     progress(36,'适配 '+args.role+' 骨架和三档 LOD')
     retries=('compact','low',None)
     if args.quality=='high':
@@ -401,7 +415,7 @@ def build_model(args,stage,out):
             stage.mkdir()
             blender(stage,'bake',quality,args.style,retry,*hands,blend=blend)
             meta=json.loads((stage/'mesh.json').read_text())
-            meta.update(role=args.role,quality=quality,requested_quality=args.quality,source=blend.name)
+            meta.update(role=args.role,quality=quality,requested_quality=args.quality,**origin)
     meta['clothing_adjusted']=args.clothing
     meta['body_fit']=json.loads((stage/'proportions.json').read_text(encoding='utf8'))
     meta['pose_checks']=json.loads((stage/'motion.json').read_text(encoding='utf8'))
@@ -474,7 +488,9 @@ def build_model(args,stage,out):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('blend',type=Path)
+    parser.add_argument('blend',type=Path,metavar='SAVE_OR_BLEND')
+    parser.add_argument('--character',type=int,help='JSON 存档内的角色序号，从 1 开始')
+    parser.add_argument('--save-sha256',help='校验选择时的存档，防止导错角色')
     parser.add_argument('--name',default='',help='游戏显示名，默认也用于 VPK 文件名，独立角色必填')
     parser.add_argument('--english-name',default='',help='仅用于 VPK 文件名的英文名，如 QingLan，不改游戏显示名')
     parser.add_argument('--number',type=int,choices=range(1,33),help='独立角色编号 1–32，不填则替换原版幸存者')

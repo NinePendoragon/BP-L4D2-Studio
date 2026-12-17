@@ -59,6 +59,20 @@ def shade(mat, target, palette, hair):
     if not target.is_linked:
         return 'constant'
     base = target.links[0].from_socket
+    # Studio's Ink response is upstream of the Eevee-only lighting pass.
+    # Preserve saved lash and brow colours without baking the room light.
+    day=tree.nodes.get('BP creation daylight')
+    if day and day.node_tree and ('Filtered eyelash coverage' in labels or '_brw_' in mat.name.lower()):
+        curve=next((n for n in day.node_tree.nodes if n.type=='CURVE_RGB'
+                    and n.label=='Daylight response'),None)
+        if curve and curve.inputs['Color'].is_linked and curve.inputs['Color'].links[0].from_node.type=='GROUP_INPUT':
+            group=day.node_tree.copy()
+            day.node_tree=group
+            output=next(n for n in group.nodes if n.type=='GROUP_OUTPUT' and n.is_active_output)
+            group.links.new(group.nodes[curve.name].outputs[0],output.inputs[0])
+            link(base,day.inputs[0])
+            link(day.outputs[0],target)
+            return 'face_ink'
     eye = labels.get('Authored eye glint')
     if eye:
         mix = node("ShaderNodeMixRGB")
