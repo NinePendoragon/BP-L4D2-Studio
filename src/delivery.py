@@ -19,7 +19,7 @@ def cloud_url(value):
         if sep and (not re.fullmatch('[0-9]{1,5}',port) or not 1024<=int(port)<=65535):
             raise ValueError
     except ValueError:
-        raise ValueError('请填云服公网 IPv4，可指定单独的网页端口，例如 203.0.113.10:8080') from None
+        raise ValueError('请填云服公网 IPv4，可指定单独的网页端口，格式为 IP:网页端口') from None
     return f'http://{ip}:{int(port) if sep else 8080}/'
 
 
@@ -52,14 +52,14 @@ ProtectSystem=strict
 WantedBy=multi-user.target
 '''.encode('ascii'))
     return f'''Linux 同机下载服务
-游戏和下载共用云服务器，下载网址为 {url} 。游戏端口保持不变。请确认 TCP {port} 未被占用并按需开放给玩家。此端口提供公开 HTTP 静态文件，没有登录限制，只放有权分发的资源。
+游戏和下载共用云服务器，下载根网址见本机 manifest.json 的 url 字段。游戏端口保持不变。请确认指定的 TCP 下载端口未被占用并按需开放给玩家。此端口提供公开 HTTP 静态文件，没有登录限制，只放有权分发的资源。
 
 1. 在云服创建专用的 /srv/bp-downloads 目录，只把 web 和 linux 两个目录完整上传到这里，两者要并列。绝对不要把游戏目录、server、配置或密钥放进 web。
 2. 安装 Caddy，参考 https://caddyserver.com/docs/install 。运行 command -v caddy 核对路径。服务文件按 /usr/bin/caddy 编写，其他安装位置需修改 ExecStart。不要覆盖现有网站配置。
 3. 先用普通用户在前台测试
    cd /srv/bp-downloads
    sh linux/serve.sh
-   请从玩家电脑打开下方网址测试，成功后按 Ctrl+C 停止前台服务。保持目录可读，systemd 服务账户需要读取 web。
+   请从玩家电脑打开本机清单中的下载网址测试，成功后按 Ctrl+C 停止前台服务。保持目录可读，systemd 服务账户需要读取 web。
 4. 需要开机运行时，在该目录执行以下命令。若已有同名服务请先检查并备份。
    sudo install -m 0644 linux/bp-downloads.service /etc/systemd/system/bp-downloads.service
    sudo systemctl daemon-reload

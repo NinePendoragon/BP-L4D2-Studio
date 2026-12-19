@@ -17,7 +17,9 @@ try {
     $CharacterName.Text='One'
     $UseEnglishName.IsChecked=$true
     $EnglishName.Text='A1'
+    if ($VoiceGain.SelectedIndex -ne 2) {throw 'Expected +12 dB'}
     $Voice.SelectedIndex=6
+    $VoiceGain.SelectedIndex=1
     $Queue.SelectedIndex=1
     $CharacterNumber.SelectedIndex=12
     $Survivor.SelectedIndex=6
@@ -30,8 +32,8 @@ try {
     if (!$Arms.IsChecked -or $Icons.IsChecked -or $EnglishName.Text -or $Quality.SelectedIndex -ne 2) { throw 'Lost independent options' }
     $a=Get-ExportArguments $Queue.Items[0].Tag
     $b=Get-ExportArguments $Queue.Items[1].Tag
-    foreach ($part in '--role Coach','--name="One"','--english-name=A1','--character 1','--no-arms','--voice AVF05') { if (!$a.Contains($part)) { throw $a } }
-    foreach ($part in '--role Francis','--name="Two"','--character 2','--number 12','--no-icons','--quality high','--voice off') { if (!$b.Contains($part)) { throw $b } }
+    foreach ($part in '--role Coach','--name="One"','--english-name=A1','--character 1','--no-arms','--voice AVF05','--voice-gain 8') { if (!$a.Contains($part)) { throw $a } }
+    foreach ($part in '--role Francis','--name="Two"','--character 2','--number 12','--no-icons','--quality high','--voice off','--voice-gain 12') { if (!$b.Contains($part)) { throw $b } }
     $CharacterNumber.SelectedIndex=0
     if (!$Icons.IsChecked -or !$Arms.IsChecked) { throw 'Restore stock options' }
     $Queue.SelectedIndex=2

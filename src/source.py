@@ -118,7 +118,9 @@ def body_frame(src,dst):
     landmarks=('Hips','LeftUpperArm','RightUpperArm','Neck','Head')
     height=np.array([src[n][2] for n in landmarks])
     target=np.array([dst[n][2] for n in landmarks])
-    scale=float(height@target/(height@height))
+    # BP heads and hair extend past the survivor head pivot. Keep feet,
+    # knees, grip targets and the gameplay skeleton at their original anchors.
+    scale=.965*float(height@target/(height@height))
     # Centre the upper torso between both animation pivots. A single slight
     # pitch keeps the head's mass over the collar, with no local shear.
     centre=.72*dst['Neck']+.28*dst['Head']

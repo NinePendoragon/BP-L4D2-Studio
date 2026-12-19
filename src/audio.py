@@ -11,6 +11,7 @@ import numpy as np
 import actions
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_GAIN_DB = 12
 EVENTS = {"hurtminor":"Dmg_S","hurtmajor":"Dmg_M","hurtcritical":"Dmg_L",
           "incapacitatedinjury":"Dmg_L","incapacitatedinitial":"etc_Dying",
           "dying":"etc_Dying","deathscream":"etc_Dead","fall":"etc_Falldeath"}
@@ -197,7 +198,7 @@ def amplify(path,db):
         stream.writeframes(np.rint(pcm).astype('<i2').tobytes())
 
 
-def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=8, full=True):
+def build_voice(game, slot, folder, addon, code, friendly_fire=False, gain_db=DEFAULT_GAIN_DB, full=True):
     extract(folder,code)
     entries=defaultdict(list)
     wanted=set(EVENTS.values())

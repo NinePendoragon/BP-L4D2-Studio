@@ -111,6 +111,47 @@ class FastDLTests(unittest.TestCase):
         self.assertIn('bp-check.html',(self.root/'web/index.html').read_text())
         self.assertFalse(any((self.root/'web').rglob('*.nut')))
 
+    def test_private_sync_profile_stays_out_of_instructions(self):
+        from unittest.mock import patch
+        from zipfile import ZipFile
+        import sync_kit
+        import shutil
+
+        # A source checkout does not include the Windows executable.
+        root=self.root/'app'
+        for name in ('sync','src','voice','fastdl'):
+            shutil.copytree(sync_kit.ROOT/name,root/name,ignore=shutil.ignore_patterns('__pycache__','*.exe'))
+        (root/'sync/BP-Sync.exe').write_bytes(b'test')
+        def setup(args,cwd,**kwargs):
+            (cwd/'public.txt').write_text('public-test-key')
+        address='203.0.113.10'
+        with patch.object(sync_kit,'ROOT',root),patch.object(sync_kit,'run_tool',setup):
+            dest=sync_kit.create([self.a],address+':23456:34567',False,lambda _:None,self.root)
+        with ZipFile(dest/'BP-Players.zip') as z:
+            self.assertEqual(z.read('BP-Server.txt').decode().splitlines(),[address,'23456','34567','public-test-key'])
+            player=z.read('开始使用.txt').decode('utf-8-sig')
+        host=(dest/'部署步骤.txt').read_text(encoding='utf-8-sig')
+        self.assertIn('sh bp_reload',host)
+        self.assertIn('sh rollback.sh',host)
+        for value in (address,'23456','34567','public-test-key'):
+            self.assertNotIn(value,host+player)
+
+    def test_download_guides_keep_addresses_in_config_only(self):
+        from unittest.mock import patch,Mock
+        import json
+        (self.root/'vpk.exe').touch()
+        build=Mock(BIN=self.root,VERSION='test',GAME=self.root)
+        build.write_vpk.side_effect=lambda temp,folder,output,*args: output.write_bytes(b"test")
+        with patch.dict(sys.modules,{'build':build}):
+            for mode in ('global','preload','manual'):
+                dest=fastdl.publish([self.a],'203.0.113.10:34567',False,lambda _:None,self.root/mode,
+                                    mode=mode,cloud=True)
+                guide=(dest/'部署步骤.txt').read_text(encoding='utf-8-sig')
+                self.assertNotIn('203.0.113.10',guide)
+                self.assertNotIn('34567',guide)
+                self.assertEqual(json.loads((dest/'manifest.json').read_text(encoding='utf8'))['url'],
+                                 'http://203.0.113.10:34567/')
+
     def test_url(self):
         self.assertEqual(fastdl.base_url('https://example.org:8443/assets'),'https://example.org:8443/assets/')
         for value in ['file:///private','http://u:p@example.org','http://a/../','http://a/x?y','http://a/\nfoo','http://x/";echo']:

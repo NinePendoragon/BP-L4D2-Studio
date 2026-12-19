@@ -192,6 +192,15 @@ def stitch_skin(mesh,regions):
         for face in bm.faces:
             if face.material_index in regions:
                 groups[face.material_index].update(face.verts)
+        # Leg surfaces have duplicated vertices along texture charts. Collapsing
+        # each chart separately opens holes at the knee in the lower LODs.
+        # Keep the UVs on loops and join skin to hosiery at coincident edges.
+        for face in bm.faces:
+            mat=mesh.materials[face.material_index]
+            name=mat.name.lower() if mat else ''
+            if '_bdl_' in name or '_sho_' in name:
+                key=-1 if '_bdl_' in name and ('_skin_' in name or '_socks' in name) else face.material_index
+                groups.setdefault(key,set()).update(face.verts)
         for verts in groups.values():
             if verts:
                 bmesh.ops.remove_doubles(bm,verts=sorted((v for v in verts if v.is_valid),key=lambda v:v.index),dist=1e-5)
@@ -508,7 +517,7 @@ def main():
         obj.data.calc_loop_triangles()
         count = len(obj.data.loop_triangles)
     # A compact third-person fallback must not simplify fingers in close-up.
-    if preset=='high' and 'hands' in options and count>budgets[0]:
+    if 'hands' in options and count>budgets[0]:
         geometry(obj,rig,dest,kinds,'Hands',1.)
         (dest/'meshHands.npz').replace(dest/'hands-source.npz')
     counts = [geometry(obj,rig,dest,kinds,i,min(1,b/count),ink if i==0 else None,samples if i==0 else None) for i,b in enumerate(budgets)]

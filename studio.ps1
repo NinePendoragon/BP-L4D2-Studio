@@ -72,7 +72,7 @@ $CharacterNumber.Add_SelectionChanged({
         $Actions.Content = '动作语音随所选音色启用'
         $Actions.ToolTip = '联机选角会过滤所选角色的原版人声，保留 BP 语音和游戏音效。'
         $Arms.Content = '第一人称手臂和状态头像'
-        $Arms.ToolTip = '勾选后生成配套 ZIP。放在编号 VPK 旁，生成 BP Sync 时一起制作。'
+        $Arms.ToolTip = '每个角色单独精简第一人称手臂，生成 2048 专用贴图。请将配套 ZIP 放在编号 VPK 旁。'
     } elseif (!$custom -and $script:stockOptions) {
         $Arms.Content = '第一人称手臂与袖口'
         $Arms.ToolTip = $null
@@ -156,9 +156,18 @@ function Show-StudioPaths([switch]$CheckOnly) {
 }
 $PathsButton.Add_Click({ Show-StudioPaths })
 
+$script:hasBareHands = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'output/BP-BareHands.vpk') -PathType Leaf
 function Update-QualityNote {
+    if ($script:hasBareHands) {
+        $Arms.Content = if ($CharacterNumber.SelectedIndex -gt 0) { '共用裸手和状态头像' } else { '附带全员共用裸手包' }
+        $Arms.ToolTip = '八名幸存者固定使用同一套裸手。联机整合包已包含手模，单独替换时只安装一次 Shared 目录下的 VPK。'
+    }
     $note = @('1024 贴图，近景最多约 2.2 万面。','2048 贴图，保留近景和面部细节。','4096 贴图，服饰更细致，显存占用更高。')[$Quality.SelectedIndex]
-    if ($Quality.SelectedIndex -eq 2 -and $Arms.IsChecked) {
+    if ($script:hasBareHands -and $Arms.IsChecked) {
+        $note = @('1024','2048','4096')[$Quality.SelectedIndex] + ' 角色贴图，全员共用 1024 裸手。'
+    } elseif ($CharacterNumber.SelectedIndex -gt 0 -and $Arms.IsChecked) {
+        $note = @('1024','2048','4096')[$Quality.SelectedIndex] + ' 角色贴图，联机手臂独立精简。'
+    } elseif ($Quality.SelectedIndex -eq 2 -and $Arms.IsChecked) {
         $note = '4096 贴图，细化第一人称手部，开销更高。'
     }
     if ($Shading.SelectedIndex -eq 0 -and $Quality.SelectedIndex -gt 0) {
@@ -333,6 +342,9 @@ function Show-Result([string]$path) {
     if ($report.model.arms) {
         $script:handsPic = Load-Image 'arms.png'
         $script:armsStats = '双臂 {0:N0} 面    顶点 {1:N0}    预览 {2} × {3}' -f $report.model.arms.triangles,$report.model.arms.vertices,$script:handsPic.PixelWidth,$script:handsPic.PixelHeight
+        if ($report.model.arms.compact) {
+            $script:armsStats = '联机手臂 {0:N0} 面    顶点 {1:N0}    贴图 2048' -f $report.model.arms.triangles,$report.model.arms.vertices
+        }
         $SwapPreview.Visibility = 'Visible'
     }
     if ($report.model.portraits.hud) {
@@ -352,7 +364,7 @@ function Show-Result([string]$path) {
     $Status.ToolTip = $null
     $filename = if ($report.filename) { $report.filename } else { "BP-$($report.role).vpk" }
     $Status.Text = "已生成 $filename"
-    if ($report.audio.actions) { $Status.Text += " · 含动作语音，替换 $($report.audio.files) 条，静音 $($report.audio.muted) 条" }
+    if ($report.audio.actions) { $Status.Text += " · 动作语音 +$($report.audio.gain_db) dB，替换 $($report.audio.files) 条，静音 $($report.audio.muted) 条" }
     elseif ($report.audio) { $Status.Text += "，已合并语音 +$($report.audio.gain_db) dB，替换 $($report.audio.files) 条，保留 $(@($report.audio.kept_original).Count) 条" }
     if ($report.compact_mesh) { $Status.Text += " · 第三人称已减面，保留 $($report.texture)" }
     elseif ($report.requested_quality) { $Status.Text += "。顶点超限，已切换为轻量模式" }
@@ -360,11 +372,15 @@ function Show-Result([string]$path) {
     if ($report.audio.action_warning) { $Status.Text = "已生成 $filename。$($report.audio.action_warning)" }
     if ($report.number) {
         $Status.Text = "已生成 $filename · 两端安装后输入 !bp $($report.number)"
-        if ($report.hands_part) { $Status.Text += " · 含独立手臂组件" }
+        if ($report.shared_hands -and $report.hands_part) { $Status.Text += ' · 分发时共用裸手' }
+        elseif ($report.hands_part -and $report.model.arms.compact) { $Status.Text += " · 轻量手臂" }
+        elseif ($report.hands_part) { $Status.Text += " · 含独立手臂组件" }
+        if ($report.audio.integrated) { $Status.Text += " · 语音 +$($report.audio.gain_db) dB" }
         if ($report.hands_error) { $Status.Text += " · 手臂未生成，$($report.hands_error)" }
         if ($report.audio_error) { $Status.Text += "。仅模型，语音失败，$($report.audio_error)" }
         elseif ($report.audio.action_warning) { $Status.Text += "。$($report.audio.action_warning)" }
     } elseif ($report.server) { $Status.Text += "。专服包在 server 目录，文件名为 $([IO.Path]::GetFileName($report.server.path))" }
+    if (!$report.number -and $report.shared_hands) { $Status.Text += ' · Shared 中的全员裸手只安装一次' }
     if ($report.server_error) { $Status.Text = "已保留 $filename。专服包生成失败，$($report.server_error)" }
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
@@ -663,7 +679,7 @@ $window.Add_Closing({
 })
 if ($CheckUI) {
     [void](Show-StudioPaths -CheckOnly)
-    if ($Survivor.Items.Count -ne 8 -or $Voice.Items.Count -ne 14 -or $Quality.SelectedIndex -ne 1 -or !$ClothFit.IsChecked -or !$Arms.IsChecked -or !$Icons.IsChecked -or $Shading.SelectedIndex -ne 0) { throw 'Invalid choices' }
+    if ($VoiceGain.SelectedIndex -ne 2 -or $Survivor.Items.Count -ne 8 -or $Voice.Items.Count -ne 14 -or $Quality.SelectedIndex -ne 1 -or !$ClothFit.IsChecked -or !$Arms.IsChecked -or !$Icons.IsChecked -or $Shading.SelectedIndex -ne 0) { throw 'Invalid choices' }
     $window.Measure((New-Object Windows.Size $window.Width,$window.Height))
     $window.Arrange((New-Object Windows.Rect 0,0,$window.Width,$window.Height))
     Write-Output "UI OK $($voices[4]) $($Survivor.SelectedItem)"

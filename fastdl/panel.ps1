@@ -24,10 +24,10 @@
         $SameHost.Visibility=if ($DeliveryMode.SelectedIndex -eq 0) {'Collapsed'} else {'Visible'}
         if ($DeliveryMode.SelectedIndex -eq 0) {
             $HostLabel.Text='3   Linux 云服公网 IPv4'
-            $HostHint.Text='只填 IP 即可。默认游戏端口 27015、同步端口 8080。自定义示例 203.0.113.10:27016:8081。'
+            $HostHint.Text='可只填公网 IPv4。自定义格式为 IP:游戏端口:同步端口。请勿公开连接信息。'
         } elseif ($SameHost.IsChecked) {
             $HostLabel.Text='3   云服公网 IPv4'
-            $HostHint.Text='只填公网 IP，默认网页端口为 TCP 8080。也可填 IP:端口，例如 203.0.113.10:8081。'
+            $HostHint.Text='填公网 IPv4 或 IP:网页端口。请勿公开连接信息。'
         } else {
             $HostLabel.Text='3   已有下载网址'
             $HostHint.Text='例如 https://cdn.example.com/bp/，填玩家可直接下载文件的目录网址。'

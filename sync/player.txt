@@ -1,6 +1,6 @@
 BP Sync　给 Windows 玩家
 
-1. 只接收可信服主发来的压缩包。完整解压到单独目录，保留 BP-Server.txt。以后直接双击 BP-Sync.exe（未签名，Windows x64、.NET Framework 4.8）。
+1. 只接收可信服主发来的压缩包。完整解压到单独目录，不要公开连接资料，保留 BP-Server.txt。以后直接双击 BP-Sync.exe（未签名，Windows x64、.NET Framework 4.8）。
 2. 退出游戏，保持 Steam 登录。核对窗口右上角的服务器地址。如果没找到游戏，选包含 left4dead2.exe 的文件夹。
 3. 点击「同步并进入游戏」。进图在聊天栏发 !bpsync 选择开启，再发 !bp 查看名单，例如 !bp 9。换图或重连后可能要再次开启。发 !bpsync off 退出显示和选角。
 4. 不想用 BP 时点「原版进入」，或直接从游戏连接。勾选记住后下次会优先选上次的方式。记住原版时点「重新检查」可恢复同步。
@@ -9,4 +9,4 @@ BP Sync　给 Windows 玩家
 更新和断线后重新打开助手，已校验的内容可复用。同步服务使用 HTTP，资源按随包的公钥验证。若签名不符请联系服主。
 卸载时先用原版进入移除助手包，再退出游戏。可删除助手文件夹和 %LOCALAPPDATA%\BPStudio\Sync 下的缓存与偏好。
 
-RC29 同步前请退出游戏，移出旧 BP-Hands.vpk 和 bp-view-*.vpk。同步完成只需一个 bp-sync.vpk，头像与手臂随选角切换。
+升级前退出游戏，把手动安装的 bp-sync.vpk、BP-Hands.vpk、BP-BareHands.vpk 和 bp-view-*.vpk 移到游戏目录外备份。助手安装的包由助手更新。同步完成只需一个 bp-sync.vpk。共用裸手不随选角切换，无需再装手模。

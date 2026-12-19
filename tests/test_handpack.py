@@ -36,6 +36,16 @@ def alpha(vmt,signal,output='$alpha'):
 
 
 class TestHands(unittest.TestCase):
+    def test_compact_and_legacy_materials(self):
+        for name,expected in [(b'body', 'atlas'),(b'gloves','gloves')]:
+            model=bytearray(320)
+            hp.put(model,208,224)
+            hp.put(model,224,64)
+            model[288:288+len(name)]=name
+            self.assertEqual(hp.hand_texture(model),expected)
+            texture='models/bpl4d2/bpabcdefghi/'+expected
+            self.assertIn(texture.encode(),hp.material(texture,[1],False,True))
+
     def test_local_hands_and_teammate_portraits(self):
         slots=[1,2,3,4]
         layers=[hp.material('original',slots,True,True)]+[hp.material('bp',[n],False,True) for n in slots]
@@ -77,3 +87,31 @@ class TestHands(unittest.TestCase):
             self.assertEqual(set(loc),set(files))
             for name,parts in loc.items():
                 self.assertEqual(data[name.encode()],b''.join(p.read_bytes()[i:i+n] for p,i,n in parts))
+
+    def test_shared_arms_do_not_stack(self):
+        from unittest.mock import patch
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            shared={'models/weapons/arms/v_arms_zoey.mdl':b'fixture'}
+            roster=[dict(number=n,model='bpabcdefghi') for n in (2,5)]
+            with patch.object(stock,'read_files',side_effect=AssertionError('unexpected stock arms')):
+                hp.build(base,roster,{2:None,5:None},base/'out',shared=shared)
+            files=dict(stock.single_entries(base/'out/BP-Hands.vpk'))
+            files.pop('addoninfo.txt')
+            self.assertEqual(files,shared)
+            self.assertFalse((base/'out/bp_hands.txt').read_bytes())
+            with zipfile.ZipFile(base/'out/BP-Hands.data') as z:
+                self.assertTrue(all(len(k)==64 for k in z.read('layout.txt').splitlines()))
+
+    def test_shared_pack_rejects_unrelated_files(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(hp,'ROOT',Path(tmp)):
+            self.assertIsNone(hp.shared_pack())
+            folder=Path(tmp)/'output'
+            folder.mkdir()
+            item=folder/'fixture'
+            item.write_bytes(b'fixture')
+            hp.sync_server.vpk(folder/hp.SHARED,{'scripts/other.nut':item})
+            with self.assertRaises(ValueError):
+                hp.shared_pack()

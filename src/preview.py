@@ -24,6 +24,7 @@ for kind in ['body','cutout','glass','ink']:
     link=mat.node_tree.links.new
     tex=nodes.new("ShaderNodeTexImage")
     tex.image=image
+    if kind=='body':body_texture=tex
     out=nodes.get('Material Output')
     em=nodes.new('ShaderNodeEmission')
     link(tex.outputs['Color'],em.inputs[0])
@@ -269,6 +270,8 @@ if 'arms' in args[2:]:
         q-=(q.min(axis=0)+q.max(axis=0))*.5
         q[:,2]+=side*5.4
         xyz[sel]=q
+    if (folder/'gloves.tga').is_file():
+        body_texture.image=bpy.data.images.load(str(folder/'gloves.tga'))
     load_geometry(mesh,arms)
     s.cycles.samples=8
     s.render.image_settings.file_format='PNG'
@@ -282,6 +285,7 @@ if 'arms' in args[2:]:
     s.world.node_tree.nodes['Background'].inputs[0].default_value=(.1,.13,.17,1)
     s.render.filepath=str(target.parent/'arms.png')
     bpy.ops.render.render(write_still=True)
+    body_texture.image=image
 
 if 'icons' in args[2:]:
     if 'arms' in args[2:]:

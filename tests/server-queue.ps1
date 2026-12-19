@@ -14,11 +14,13 @@ try {
     $Queue.SelectedIndex=1
     $CharacterNumber.SelectedIndex=1
     $Survivor.SelectedIndex=6
+    $VoiceGain.SelectedIndex=0
     $Queue.SelectedIndex=0
     $Arms.IsChecked=$false
     $Survivor.SelectedIndex=3
     $Queue.SelectedIndex=2
     $plan=New-DeliveryPlan @($Queue.Items)
+    if (($plan.Rows.Opt.VoiceGain -join ',') -ne '2,0,2') {throw 'Lost volume selection'}
     if (($plan.Rows.Opt.CharacterNumber -join ',') -ne '2,1,3' -or ($plan.Rows.Opt.Survivor -join ',') -ne '3,6,0') {throw 'Number or skeleton allocation'}
     if ($plan.Rows[0].Opt.Arms -or $plan.Rows[0].Opt.Icons -or !$plan.Rows[0].Opt.Actions) {throw 'Incorrect independent options'}
     Show-FastDL -Plan $plan -OnReady {

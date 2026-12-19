@@ -75,7 +75,7 @@ def main():
             for key in outputs:
                 assert 0<check_pcm(addon/key,fmt(jobs[key][0]))<=30000
             validate_payload(addon,role,True)
-            assert stats["gain_db"]==8
+            assert stats["gain_db"]==12
             print(role,code,stats['files'],'replacements',len(stats['kept_original']),'kept',stats['recovered_by_trim'],'recovered',flush=True)
             total+=stats['files']
     print('Passed 8 sets of reactions,',total,'non-silent PCM files; silence and truncation rejected.')

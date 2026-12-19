@@ -263,9 +263,9 @@ def publish(packs,url,voice=True,notify=print,output=None,*,mode="global",cloud=
                     '自动预下载。进服请求资源，开启或关闭显示不影响已有下载。关闭下载后须重连才生效。')
             config=('若之前为 BP 配过 FastDL，移除旧的 exec bp_fastdl.cfg 行并恢复原下载设置。不要关闭其他 MOD 的下载。' if client else
                     '在专服 cfg/server.cfg 末尾加一行 exec bp_fastdl.cfg，只加一次。已有 FastDL 需共用一个根网址。')
-            guide=guide.replace('{page}',page).replace('{policy}',policy).replace('{config}',config)
+            guide=guide.replace('{page}','见本机 manifest.json 中的 page 字段').replace('{policy}',policy).replace('{config}',config)
             guide=guide.replace('{count}',str(len(roster))).replace('{source}','opt-in VPK' if client else 'FastDL')
-        guide=guide.replace('{url}',url).replace('{test}',url+next(k for k in records if k.endswith('.mdl'))+'.bz2')
+        guide=guide.replace('{url}','见本机 manifest.json 中的 url 字段').replace('{test}','在下载根网址末尾拼接 '+next(k for k in records if k.endswith('.mdl'))+'.bz2')
         guide=guide.replace('{roles}','\n'.join(f"!bp {r['number']}  {r['name']}" for r in roster))
         guide=guide.replace('{files}',str(len(records))).replace('{size}',f"{summary['compressed']/1024**2:.1f}")
         if cloud:

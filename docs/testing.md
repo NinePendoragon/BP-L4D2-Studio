@@ -1,4 +1,4 @@
-# RC36 开发与测试
+# RC38 开发与测试
 
 只想装角色包或做 MOD，请看[图文教程](../TRIAL.md)。本页供从源码运行工坊、复现问题和检查发布包的人使用。下列命令默认在项目根目录的 Windows 命令提示符中执行。
 
@@ -111,7 +111,7 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 1. 使用 SourceMod 1.12 SDK 的 scripting 目录，把 `fastdl/bp_fastdl.sp` 复制到该目录并运行 `spcomp64.exe -iinclude -E -obp_fastdl.smx bp_fastdl.sp`。将生成的 SMX 放回 `fastdl`。使用相对路径，避免在调试记录中写入本机 SDK 路径。
 2. 参照[专服分发](../TRIAL.md#专服自动分发)生成含语音和不含语音的两组分发包。核对网站原文件、解压后的 BZip2、服务器 VPK 中的资源及 manifest 哈希。网站不能带脚本或插件。
 3. 使用纯净客户端进服，在网站访问日志中比较首次连接、再次连接和更新单个角色后的请求。检验两人选用不同外观、切图和声音。测试关闭客户端下载的情况。服务端命令 `bp_fastdl_status` 不会验证网络。
-4. 协议兼容性仍需实机验证。RC36 脚本沿用 RC17 命名空间，日志版本是预期行为。
+4. 协议兼容性仍需实机验证。RC38 脚本沿用 RC17 命名空间，日志版本是预期行为。
 
 ## 打包
 
@@ -140,9 +140,13 @@ tests\motion.cmd "character.blend" --quality balanced --compile --jobs 2 --repor
 
 使用 Windows 的 .NET Framework 4.8 编译器，在项目根目录运行 sync/build.cmd。分发包包括 C# 源码、助手、Linux 端源码和专服插件。重新编译 SourcePawn 时使用 SourceMod 1.12 和 SafeProxy 1.2.0 的 include。
 
-在隔离的 Linux 测试目录创建 left4dead2/addons/sourcemod/plugins，将生成的 BP 放在 left4dead2 同级。按部署说明生成清单。只在回环地址测试下载时可在 BP 目录用 Python 导入 src/sync_server.py 并传入 Service(ROOT,("127.0.0.1",port))，在玩家资料的测试副本同步替换 IP。禁止将私钥放入玩家包。确认除 manifest 和清单内哈希外的路径无法下载。
+在隔离的 Linux 测试目录创建 left4dead2/addons/sourcemod/plugins，将生成的 BP 放在 left4dead2 同级。按部署说明生成清单。只在回环地址测试下载时可在 BP 目录用 Python 导入 src/sync_server.py 并传入 Service(ROOT,("localhost",port))，在玩家资料的测试副本同步替换 IP。禁止将私钥放入玩家包。确认除 manifest 和清单内哈希外的路径无法下载。
 
 检查首次、重复和中断重试、签名不符、缓存损坏、重复编号、旧包改名、同名用户文件保护、原版进入和上一版回退。真实联机另需验证 Steam 连接、换图、三人不同视角、音效与其他换模插件。
+
+### RC38 专服升级回归
+
+按[旧服升级说明](../TRIAL.md#旧服升级到-rc38)保留测试服密钥，更换完整名单和插件，核对玩家端合成结果，回退后逐项比较旧清单与专服文件。使用两名开启 BP 的玩家和一名保留原版的玩家，交叉检查倒地、阵亡、附近有人同时阵亡、复活、闲置接管与切换显示。另用相同武器对比各编号的连续枪声和换弹声。共用裸手模式下切换选角应保留手模。
 
 ### RC24 同房选角命令回归
 

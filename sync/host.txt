@@ -1,17 +1,39 @@
-BP Sync　给 Linux 服主
-游戏地址　{game}　　　同步端口　TCP {port}
+BP Sync RC38 ｜ Linux 服主部署
+连接资料只在本机和可信玩家之间传递。BP 含签名私钥，不能发送给玩家或放进网站。只分享有权分发的资源。HTTP 传输不保密。
 
-第一次安装
-1. 保存本次输出。给朋友发 BP-Players.zip。新版助手会自动合成单个 VPK。BP 文件夹含签名私钥和角色原包，严禁发给玩家或放进网站。以后加角色不用重新生成套件。
-2. 游戏专服需已安装 MetaMod:Source、SourceMod 1.12、SDKTools 和 SafeProxy 1.2.0。Linux 还需 Python 3.9+ 与 openssl。先备份、停游戏服，移走旧 BP 编号包，去掉之前只为 BP 配的 exec bp_fastdl.cfg。保留其他 MOD。
-3. 用游戏服账号上传 BP 整个目录，和 left4dead2 文件夹并排。在这两个文件夹的上级目录运行
-   cd BP
-   chmod 700 . && chmod 600 private.pem
-   sh bp_reload
-   sh serve.sh
-4. 最后一行是前台同步服务，保持运行。在防火墙和云安全组只向需要的玩家允许 TCP {port}。另开终端启动游戏服。开图后在专服控制台运行 bp_fastdl_status，确认角色数量和 default=stock。让朋友用助手检查名单。
+先确认环境
+用游戏服账号操作。Linux 需要 Python 3.9+ 和 OpenSSL。专服需 MetaMod:Source、SourceMod 1.12、SDKTools、SDKHooks 和 SafeProxy 1.2.0。
+扩展下载 https://github.com/Mikusch/safeproxy/releases/tag/1.2.0
+游戏服根目录下应有两个并列文件夹 BP/ 和 left4dead2/。若已经有 BP/bp_reload 和 BP/private.pem，请按 A 更新。新服按 B 安装。两条路线只选一条。
 
-玩家在进图后发 !bp 应能查看名单。RC29 选角插件也支持玩家控制台 sm_bpstudio。若无响应，在专服用 bp_fastdl_status 核对地图、真人数和输入前后的 say、clientcmd、command、fallback、lists 计数。服主可用 status 查当前 userid，运行 bp_show 12（12 换成目标 userid）单独发送名单。该操作不会开启显示。
+A　旧服升级到 RC38
+1. 用 RC38 重导全部角色，沿用原编号和动作语音开关。旧 VPK 直接重新打包不会修改身高或膝盖。通知玩家退出游戏，停止游戏专服和同步服务。备份完整的 BP、left4dead2/addons 和原服玩家资料到非公开位置。
+2. 保留原服 BP/private.pem、public.txt 和 config.json，确认 voice 与新分发选项一致。保留 manifest、blobs 和 previous。不要用新 BP 直接覆盖整个旧目录。
+3. 从本次输出的 BP 里取 models、fastdl、src、voice 整个目录替换对应旧目录，不保留旧编号。更新 bp_reload、serve.sh 和 rollback.sh。保留自己的服务配置。
+4. 同时更新 BP/BP-Hands.data。新包无此文件就把旧文件移出 BP 备份。无需上传单独的手模或本机合成的 bp-sync.vpk。
+5. 在 Linux 游戏服根目录执行
+   cd BP && sh bp_reload
+   看到「已更新专服和下载清单」后按 C 启动。若显示「角色已变化」，核对整套 models、语音选项及 BP-Hands.data。不要重复执行来尝试修复。
+6. 继续使用原服助手。需要更新程序时只取新版 BP-Sync.exe 搭配原来的 BP-Server.txt。新生成的玩家 ZIP 匹配新密钥，不能直接发给保留原密钥的旧服玩家。
+
+B　首次安装
+1. 停游戏服并备份。移走旧 BP 编号包，撤销原先只为 BP 配置的 exec bp_fastdl.cfg。上传整个 BP 目录，与 left4dead2 并排。在 Linux 游戏服根目录运行
+   cd BP && chmod 700 . && chmod 600 private.pem && sh bp_reload
+2. 确认显示「已更新专服和下载清单」。在防火墙和云安全组中只为需要的玩家放行 BP/config.json 中 port 对应的 TCP 端口。只向可信玩家私发 BP-Players.zip，其中含连接信息。
+
+C　启动与验收
+1. 此时终端位于 BP，运行 sh serve.sh 并保持前台运行。面板托管或已有用户服务的服主用原方式启动即可，不要重复启动。另开终端按原方式启动游戏专服并开图。
+2. 在游戏专服控制台逐行输入
+   sm exts list
+   sm plugins info bp_fastdl.smx
+   bp_fastdl_status
+   检查依赖已加载、BP Studio View 版本为 1.0.0-rc.38、roles 为本服角色数、source=BP Sync、default=stock。bp_reload 已把 fastdl/bp_view.smx 安装为 addons/sourcemod/plugins/bp_fastdl.smx，不要手动再装一份。
+3. 玩家退出游戏。若手动替换过 addons/bp-sync.vpk，先移到游戏目录外，停用其他手模。运行 BP-Sync.exe，点「同步并进入游戏」。聊天发 !bpsync on，再发 !bp 看名单。有 02 号时发 !bp 2，连开几枪并请已开启 BP 的队友查看倒地、阵亡和复活后的外观。未开启的队友应看到原版。
+4. 命令无响应时核对插件错误日志，玩家可在游戏控制台输入 sm_bpstudio。助手无法连接先检查同步服务与防火墙。验签失败请检查原服公钥和玩家资料，勿发送私钥。
+
+D　以后改角色与回退
+只换资源时停游戏服，备份后整组更新 models 和配套 BP-Hands.data。进入 BP 执行 sh bp_reload，成功后启动游戏服，玩家重新同步。同步服务可保持运行。
+只保留一次回退机会。停游戏服和同步服务后在 BP 执行 sh rollback.sh 可恢复上一次部署的专服文件与清单。另从备份恢复输入文件、程序和配置，或者直接完整恢复停服备份。重启两项服务，玩家重新同步。首次部署前没有旧版时回退会撤下本次安装。
 
 后台常驻（可选，使用支持用户服务的 systemd）
 在 BP 目录内结束前台测试后运行以下命令。家目录中的 BP 路径须指向当前文件夹，已有其他同名目录请勿覆盖。
@@ -19,11 +41,3 @@ BP Sync　给 Linux 服主
    if [ ! -e "$HOME/BP" ]; then ln -s "$PWD" "$HOME/BP"; fi
    test "$HOME/BP" -ef "$PWD" && cp bp-sync.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now bp-sync
 用户退出登录后仍需运行时，由管理员为该用户启用 linger，或使用现有面板托管 sh serve.sh。
-
-以后改角色
-停游戏服 → 改 BP/models 中的独立编号 VPK（每号一个，保留完整名单）→ 在 BP 里执行 sh bp_reload → 启动游戏服。同步服务会使用新清单，无须重启。若执行失败请先修正提示。可停服运行 sh rollback.sh 恢复上一次部署的专服文件及清单，models 输入文件需自行还原。首次部署前未装 BP 时回退会撤下本次安装。
-切勿换掉 private.pem 和 public.txt。重新生成整套会更换密钥，需重新发玩家 ZIP。
-HTTP 仅用于可共享的角色资源，签名校验不提供保密。仅在可信朋友服使用。备份和密钥不要公开。请只分发有权分享的资源。不要将未经信任的模型放入本服。
-扩展下载 https://github.com/Mikusch/safeproxy/releases/tag/1.2.0
-
-RC29 使用动作和手臂组件的服，换角色请在工坊重做分发，更新 BP/models 下同号 VPK 和 BP-Rigs-NN.zip 及 BP/BP-Hands.data。保留本服原有密钥、配置和玩家资料。旧版助手需更新程序。

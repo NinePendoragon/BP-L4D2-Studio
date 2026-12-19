@@ -150,7 +150,7 @@ function Add-Card([string]$path, [int]$slot, [string]$digest, [string]$title) {
     if ($slot) { $label = "#$slot  $label" }
     $opt = @{
         CharacterName=$title; EnglishName=''; CharacterNumber=0; Survivor=$roleIndex; Quality=1; Shading=0
-        Voice=[int](!$env:BP_PAK_DIR); VoiceGain=1; UseEnglishName=$false; ClothFit=$true; Arms=$true
+        Voice=[int](!$env:BP_PAK_DIR); VoiceGain=2; UseEnglishName=$false; ClothFit=$true; Arms=$true
         Icons=$true; Actions=$true; FriendlyFire=$false; Stock=$null
     }
     $card = New-Object Windows.Controls.ListBoxItem

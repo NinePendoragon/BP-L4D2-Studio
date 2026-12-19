@@ -287,13 +287,20 @@ def patch(out,game,header,files,originals,locations,external=None):
 
 
 
+def hand_texture(model):
+    # Legacy components share the body atlas. New ones have their own UVs.
+    texture=integer(model,208)
+    start=texture+integer(model,texture)
+    return 'gloves' if model[start:start+7]==b'gloves\0' else 'atlas'
+
+
 def fixed_pack(out,slot,asset,data):
     """One local choice, independent of server signals. Use only the BP mesh."""
     model,vertices,strips=data
     layout(*data)
     texture=integer(model,208)
     start=texture+integer(model,texture)
-    require(model[start:model.index(0,start)]==b'body','固定手臂需要 body 材质')
+    require(model[start:model.index(0,start)] in (b'body',b'gloves'),'固定手臂缺少适用的材质')
     with tempfile.TemporaryDirectory(dir=out) as folder:
         folder=Path(folder)
         files={}
@@ -323,22 +330,52 @@ def fixed_pack(out,slot,asset,data):
             z.writestr('使用说明.txt',f'固定 {slot:02} 号，所有幸存者均显示同一双手。保留对应的 BP Sync 资源包。退出游戏，移走动态包和其他手臂包，只装这一份 VPK 到 left4dead2/addons。固定包不会随 !bp 切换，退出游戏移走即可恢复。')
 
 
-def build(game,roster,sources,out,player=None,fixed=False,panels=None,client=None,online=False):
+SHARED='BP-BareHands.vpk'
+BARE='materials/models/bpl4d2/bpbarehands/bare'
+
+
+def shared_pack():
+    """Local, optional BP skin only. Never include arbitrary add-on files."""
+    path=ROOT/'output'/SHARED
+    if not path.is_file():
+        return None
+    require(path.stat().st_size<=12*1024**2,'共享手模过大')
+    assets=dict(stock.single_entries(path))
+    assets.pop('addoninfo.txt',None)
+    prefixes=[arms.model_name(role)[:-4] for role in arms.ROLES]
+    expected={key+ext for key in prefixes for ext in FORMATS}|{BARE+'.vmt',BARE+'.vtf'}
+    require(set(assets)==expected,'共享手模需要八个槽位和一套裸手材质')
+    tex=assets[BARE+'.vtf']
+    require(tex[:4]==b'VTF\0' and len(tex)>=80 and struct.unpack_from('<HH',tex,16)==(1024,1024)
+            and integer(tex,52)==13 and BARE[10:].encode() in assets[BARE+'.vmt'],'共享裸手贴图')
+    baseline=None
+    for key in prefixes:
+        m,v,t=[assets[key+ext] for ext in FORMATS]
+        require(layout(m,v,t)[2]<=4096 and m[12:76].split(b'\0')[0]==(key[7:]+'.mdl').encode(),'共享手模路径或顶点数')
+        signature=(m[:12],m[76:],v,t)
+        if baseline is None:
+            baseline=signature
+        require(signature==baseline,'八个槽位必须使用同一个手模')
+    return assets
+
+
+def build(game,roster,sources,out,player=None,fixed=False,panels=None,client=None,online=False,shared=None):
     """sources maps roster numbers to compiled BP hand MDL, VVD and VTX files."""
     rows={r['number']:r['model'] for r in roster}
     require(sources and set(sources)<=set(rows),'角色编号与分发清单不一致')
     numbers=sorted(sources)
     for n in numbers:
         require(1<=n<=32 and re.fullmatch('bp[a-z2-7]{9}',rows[n]),'角色路径')
-    if player:
+    textures={} if shared else {n:f'models/bpl4d2/{rows[n]}/'+hand_texture(sources[n][0]) for n in numbers}
+    if player and not shared:
         assets={k for k,_ in stock.single_entries(player)}
         for n in numbers:
-            require(f'materials/models/bpl4d2/{rows[n]}/atlas.vtf' in assets,'缺少对应角色贴图')
+            require(f'materials/{textures[n]}.vtf' in assets,'缺少对应角色贴图')
     paths={role:arms.model_name(role)[:-4] for role in arms.ROLES}
     encoded=bool(panels) and set(panels)==set(numbers) and len(numbers)<=4
     frame={n:i+1 if encoded else n for i,n in enumerate(numbers)}
     loc={}
-    stock_files=stock.read_files(game,[p+ext for p in paths.values() for ext in FORMATS],loc)
+    stock_files={} if shared else stock.read_files(game,[p+ext for p in paths.values() for ext in FORMATS],loc)
     out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         tmp=Path(tmp)
@@ -358,16 +395,20 @@ def build(game,roster,sources,out,player=None,fixed=False,panels=None,client=Non
                     add(texture,panel_texture([stock_files[texture]]+[panels[n][kind] for n in numbers],kind=='incap'))
                     add(key+'.vmt',panel_material(stem,j,len(numbers)))
         add('addoninfo.txt',b'"AddonInfo"\n{\n "addonSteamAppID" "550"\n "addonTitle" "BP Sync RC29"\n "addonVersion" "29"\n "addonContent_Survivor" "1"\n "addonContent_Sound" "1"\n}\n')
-        for n in numbers:
-            add(f'materials/{MAT}bp{n:02}.vmt',material(f'models/bpl4d2/{rows[n]}/atlas',[frame[n]],False,encoded))
-        for role,prefix in paths.items():
-            original=[stock_files[prefix+ext] for ext in FORMATS]
-            merged=merge(original,{n:sources[n] for n in numbers},role)
-            print(role,integer(merged[1],16),'vertices')
-            for ext,data in zip(FORMATS,merged):
-                add(prefix+ext,data)
-            add('materials/'+MAT+'base_'+role.lower()+'.vmt',
-                material('models/survivors/'+STOCK_TEXTURES[role],list(frame.values()),True,encoded))
+        if shared:
+            for key,data in shared.items():
+                add(key,data)
+        else:
+            for n in numbers:
+                add(f'materials/{MAT}bp{n:02}.vmt',material(textures[n],[frame[n]],False,encoded))
+            for role,prefix in paths.items():
+                original=[stock_files[prefix+ext] for ext in FORMATS]
+                merged=merge(original,{n:sources[n] for n in numbers},role)
+                print(role,integer(merged[1],16),'vertices')
+                for ext,data in zip(FORMATS,merged):
+                    add(prefix+ext,data)
+                add('materials/'+MAT+'base_'+role.lower()+'.vmt',
+                    material('models/survivors/'+STOCK_TEXTURES[role],list(frame.values()),True,encoded))
         external={}
         if client:
             for f in client.rglob('*'):
@@ -384,30 +425,39 @@ def build(game,roster,sources,out,player=None,fixed=False,panels=None,client=Non
             z.writestr('sha256.txt',sync_server.digest(target))
             if online:
                 z.writestr('assets.json',json.dumps({k:sync_server.digest(v) for k,v in external.items()},sort_keys=True))
-        (out/'bp_hands.txt').write_bytes(''.join(f'{n}\t{rows[n]}\t{frame[n] if encoded else 0}\n' for n in numbers).encode('ascii'))
+        # A negative frame denotes a HUD-only selector. No per-player
+        # hand model or local sleeve digit is needed for the fixed pack.
+        selectors={n:(-frame[n] if shared else frame[n]) if encoded else 0 for n in numbers}
+        (out/'bp_hands.txt').write_bytes(''.join(f'{n}\t{rows[n]}\t{selectors[n]}\n'
+            for n in numbers if encoded or not shared).encode('ascii'))
         if online:
             with zipfile.ZipFile(out/'BP-Hands.data','a') as z:
                 z.write(out/'bp_hands.txt','bp_hands.txt')
         print(target.name,sync_server.digest(target))
-    if fixed:
+    if fixed and not shared:
         (out/'Fixed').mkdir()
         for n in numbers:
             fixed_pack(out/'Fixed',n,rows[n],sources[n])
 
 
-def write_part(package,compiled,out):
+def write_part(package,compiled,out,*,icons=None):
     from fastdl import read_pack,version_model
     slot,_,visual,*_=read_pack(package)
     asset,_=version_model(slot,visual)
     n=int(slot[-2:])
     info=dict(number=n,asset=asset,atlas=hashlib.sha256(visual['materials/models/bpl4d2/'+slot+'/atlas.vtf']).hexdigest())
-    data=[compiled.with_suffix(ext).read_bytes() for ext in FORMATS]
-    layout(*data)
+    if compiled is None:
+        info['shared']=SHARED
+        data=[]
+    else:
+        data=[compiled.with_suffix(ext).read_bytes() for ext in FORMATS]
+        layout(*data)
+        icons=compiled.parents[4]/'icons'
     target=out/f'BP-Hands-{n:02}.zip'
     with zipfile.ZipFile(target,'x',zipfile.ZIP_DEFLATED) as z:
         z.writestr('hands.json',json.dumps(info))
         for kind in ('hud','incap'):
-            f=compiled.parents[4]/'icons'/(kind+'.vtf')
+            f=icons/(kind+'.vtf')
             if f.is_file():z.write(f,f.name)
         for ext,value in zip(FORMATS,data):
             z.writestr('hands'+ext,value)
@@ -434,13 +484,17 @@ def package(out):
 
 def assemble(game,kit,out,hands,player=None,fixed=False,client=None,online=False,packages=None):
     roster=kit if packages else json.loads((kit/'manifest.json').read_text(encoding='utf-8-sig'))['roles']
+    shared=shared_pack()
     inputs={}
     panels={}
     from fastdl import read_pack,version_model
     tags={}
+    gloves=set()
     for file in (packages or (kit/'BP/models').glob('*.vpk')):
         slot,_,visual,*_=read_pack(file)
         asset,_=version_model(slot,visual)
+        if all(f'materials/models/bpl4d2/{slot}/gloves.{ext}' in visual for ext in ('vmt','vtf')):
+            gloves.add(int(slot[-2:]))
         tags[int(slot[-2:])]=(asset,hashlib.sha256(visual['materials/models/bpl4d2/'+slot+'/atlas.vtf']).hexdigest())
     for file in hands:
         with zipfile.ZipFile(file) as z:
@@ -449,14 +503,20 @@ def assemble(game,kit,out,hands,player=None,fixed=False,client=None,online=False
             n=info['number']
             require(n not in inputs and n in tags and (info['asset'],info['atlas'])==tags[n] and
                 any(x['number']==n and x['model']==info['asset'] for x in roster),'独立包、贴图或编号不一致')
-            require(all(z.getinfo('hands'+ext).file_size<=8*1024*1024 for ext in FORMATS),'手臂文件过大')
             if 'hud.vtf' in z.namelist() and 'incap.vtf' in z.namelist():
                 require(all(z.getinfo(k+'.vtf').file_size<=131072 for k in ('hud','incap')),'头像过大')
                 panels[n]={k:z.read(k+'.vtf') for k in ('hud','incap')}
+            if shared:
+                inputs[n]=None
+                continue
+            require('shared' not in info,'请把 BP-BareHands.vpk 放回工坊 output 目录')
+            require(all(z.getinfo('hands'+ext).file_size<=8*1024*1024 for ext in FORMATS),'手臂文件过大')
             inputs[n]=tuple(z.read('hands'+ext) for ext in FORMATS)
+            layout(*inputs[n])
+            require((hand_texture(inputs[n][0])=='gloves')==(n in gloves),'手臂贴图与模型不匹配，请重新导出对应角色')
     with tempfile.TemporaryDirectory(dir=out.parent) as d:
         stage=Path(d)/'arms'
-        build(game,roster,inputs,stage,player,fixed,panels,client,online)
+        build(game,roster,inputs,stage,player,fixed,panels,client,online,shared)
         if not client:package(stage)
         stage.rename(out)
 

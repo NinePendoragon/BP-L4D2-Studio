@@ -5,6 +5,7 @@
 #include <sourcemod>
 #include <sdktools>
 #include <safeproxy>
+#include <sdkhooks>
 
 #define BP_VIEW
 // Optional cosmetic selector. Never change the server cvars. With roll
@@ -42,6 +43,102 @@ int idleSerial[MAXPLAYERS+1], idleMiss[MAXPLAYERS+1];
 int legsRef[MAXPLAYERS+1], legsModel[MAXPLAYERS+1];
 int stateRepairs, idleTransfers, legsApplied;
 bool tracking;
+
+// Death creates a separate network entity. Pair new bodies with a recent
+// death in either event order, then retain that appearance until removal.
+int corpseRef[MAXPLAYERS+1], corpseModel[MAXPLAYERS+1];
+int deathType[MAXPLAYERS+1], deathModel[MAXPLAYERS+1];
+float corpseBorn[MAXPLAYERS+1], deathTime[MAXPLAYERS+1], deathOrigin[MAXPLAYERS+1][3];
+bool corpseSent[MAXPLAYERS+1][MAXPLAYERS+1];
+
+void ClearCorpse(int row) {
+    if (!corpseRef[row]) return;
+    int ent=EntRefToEntIndex(corpseRef[row]);
+    for (int v=1; v<=MaxClients; v++) {
+        if (corpseSent[row][v] && ent>MaxClients && IsValidEntity(ent) && IsClientInGame(v))
+            SafeProxy_UnsetProp(ent,"m_nModelIndex",v);
+        corpseSent[row][v]=false;
+    }
+    corpseRef[row]=corpseModel[row]=0;
+}
+
+public void OnEntityCreated(int entity, const char[] classname) {
+    if (!tracking || entity<=MaxClients || !StrEqual(classname,"survivor_death_model")) return;
+    for (int row=1; row<=MaxClients; row++) {
+        if (corpseRef[row] && EntRefToEntIndex(corpseRef[row])!=INVALID_ENT_REFERENCE) continue;
+        ClearCorpse(row);
+        corpseRef[row]=EntIndexToEntRef(entity);
+        corpseBorn[row]=GetGameTime();
+        RequestFrame(RefreshCorpses);
+        return;
+    }
+}
+
+public void RememberDeath(Event event, const char[] name, bool dontBroadcast) {
+    int actor=GetClientOfUserId(event.GetInt("userid"));
+    if (!tracking || !actor || !IsClientInGame(actor) || GetClientTeam(actor)!=2) return;
+    int slot=ActorSlot(actor);
+    if (slot<0) return;
+    int n=chosen[actor];
+    // Record stock deaths too, so a duplicate survivor near a BP player
+    // cannot accidentally inherit the BP appearance.
+    deathModel[actor]=n && opted[actor] ? (rigModel[n][slot] ? rigModel[n][slot] : models[n]) : -1;
+    deathType[actor]=GetEntProp(actor,Prop_Send,"m_survivorCharacter");
+    GetClientAbsOrigin(actor,deathOrigin[actor]);
+    deathTime[actor]=GetGameTime();
+    RequestFrame(RefreshCorpses);
+}
+
+public void RefreshCorpses(any unused) {
+    if (!tracking) return;
+    for (int row=1; row<=MaxClients; row++) {
+        if (!corpseRef[row]) continue;
+        int ent=EntRefToEntIndex(corpseRef[row]);
+        if (ent<=MaxClients || !IsValidEntity(ent)) {
+            ClearCorpse(row);
+            continue;
+        }
+        if (!corpseModel[row]) {
+            if (GetGameTime()-corpseBorn[row]>1.5) {
+                ClearCorpse(row);
+                continue;
+            }
+            if (!HasEntProp(ent,Prop_Send,"m_nCharacterType") || !HasEntProp(ent,Prop_Send,"m_nModelIndex")
+                || !HasEntProp(ent,Prop_Send,"m_vecOrigin")) continue;
+            int type=GetEntProp(ent,Prop_Send,"m_nCharacterType");
+            float pos[3], best=96.0;
+            GetEntPropVector(ent,Prop_Send,"m_vecOrigin",pos);
+            int actor;
+            for (int i=1; i<=MaxClients; i++) {
+                if (!deathModel[i] || deathType[i]!=type || FloatAbs(deathTime[i]-corpseBorn[row])>1.0) continue;
+                float distance=GetVectorDistance(pos,deathOrigin[i]);
+                if (distance<best) {
+                    actor=i;
+                    best=distance;
+                }
+            }
+            if (!actor) continue;
+            corpseModel[row]=deathModel[actor];
+            deathModel[actor]=0;
+            if (corpseModel[row]<0) {
+                ClearCorpse(row);
+                continue;
+            }
+        }
+        for (int v=1; v<=MaxClients; v++) {
+            if (!IsClientInGame(v) || IsFakeClient(v)) continue;
+            if (corpseSent[row][v]) {
+                int current;
+                if (opted[v] && SafeProxy_GetProp(ent,"m_nModelIndex",current,v) && current==corpseModel[row]) continue;
+                SafeProxy_UnsetProp(ent,"m_nModelIndex",v);
+                corpseSent[row][v]=false;
+            }
+            if (!opted[v] || SafeProxy_HasProp(ent,"m_nModelIndex",v) || SafeProxy_HasProp(ent,"m_nModelIndex")) continue;
+            SafeProxy_SetProp(ent,"m_nModelIndex",corpseModel[row],v);
+            corpseSent[row][v]=true;
+        }
+    }
+}
 
 void StartTracking() {
     tracking=true;
@@ -187,6 +284,7 @@ public Action MaintainView(Handle timer) {
     }
     static int ticks;
     SyncBodies(++ticks%3==1);
+    RefreshCorpses(0);
     return Plugin_Continue;
 }
 
@@ -225,6 +323,7 @@ void StartView() {
     HookEventEx("player_incapacitated", BodyState);
     HookEventEx("player_ledge_grab", BodyState);
     HookEventEx("revive_success", BodyState);
+    HookEventEx("player_death", RememberDeath, EventHookMode_Pre);
     HookEventEx("player_death", BodyState);
     HookEventEx("player_jump", Jumped, EventHookMode_Post);
 }
@@ -262,7 +361,7 @@ void ReportCommands() {
     PrintToServer("[BP View] legs=%d binds=%d idle=%d transfers=%d refresh=%d",bodies,legsApplied,idle,idleTransfers,stateRepairs);
     PrintToServer("[BP View] rigs=%d portraits=%d filtered=%d jumps=%d", rigCount, panelCount, voiceDrops, jumpCount);
     PrintToServer("[BP Hands] slots=%d channel=%s", handCount, CanSignal() ? "ready" : "unavailable");
-    PrintToServer("[BP View] RC27 map=%s humans=%d sm_bp=%d sm_bpsync=%d", map, humans,
+    PrintToServer("[BP View] RC38 map=%s humans=%d sm_bp=%d sm_bpsync=%d", map, humans,
         CommandExists("sm_bp"), CommandExists("sm_bpsync"));
     PrintToServer("[BP View] say=%d clientcmd=%d command=%d fallback=%d lists=%d",
         chatSeen, clientCommands, directCalls, fallbackCalls, listCalls);
@@ -352,7 +451,7 @@ void LoadHands() {
         int columns = ExplodeString(line, "\t", fields, 3, sizeof(fields[]));
         if (columns < 2 ||
             StringToIntEx(fields[0], n) != strlen(fields[0]) || n < 1 || n > 32 ||
-            !models[n] || handSlot[n] || !StrEqual(fields[1], assetName[n])) {
+            !models[n] || handSlot[n] || panelIndex[n] || !StrEqual(fields[1], assetName[n])) {
             LogError("Skipping unknown or outdated BP hands entry in configs/bp_hands.txt");
             continue;
         }
@@ -360,6 +459,11 @@ void LoadHands() {
         handCount++;
         if (columns==3) {
             int frame=StringToInt(fields[2]);
+            if (frame<0 && frame>=-4) {
+                handSlot[n]=false;
+                handCount--;
+                frame=-frame;
+            }
             if (frame>0 && frame<=4) {
                 panelIndex[n]=frame;
                 panelCount++;
@@ -425,6 +529,8 @@ public void RollChanged(ConVar convar, const char[] oldValue, const char[] newVa
 public void OnMapEnd() {
     tracking=false;
     for (int i=1; i<=MaxClients; i++) {
+        ClearCorpse(i);
+        deathModel[i]=0;
         ReleaseBody(i);
         RestoreHands(i);
     }
@@ -448,11 +554,17 @@ void ShowHands(int client, const char[] arg) {
     if (StrEqual(arg, "off", false)) handsDisabled[client] = true;
     else if (StrEqual(arg, "on", false)) handsDisabled[client] = false;
     HandSignal(client);
-    PrintToChat(client, "[BP] 编号 %d | 手臂 %s | RC27", chosen[client],
+    if (!handSlot[chosen[client]] && panelIndex[chosen[client]]) {
+        PrintToChat(client, "[BP] 全员共用裸手，开关不改变固定手模。");
+        return;
+    }
+    PrintToChat(client, "[BP] 编号 %d | 手臂 %s | RC38", chosen[client],
         signalled[client] && handSlot[chosen[client]] && !handsDisabled[client] ? "已发切换信号" : "原版");
 }
 
 void ResetSlot(int i) {
+    deathModel[i]=0;
+    for (int row=1; row<=MaxClients; row++) corpseSent[row][i]=false;
     legsRef[i]=legsModel[i]=idleSerial[i]=idleMiss[i]=0;
     jumping[i] = false;
     signalled[i] = false;
@@ -671,6 +783,7 @@ void ShowList(int client, int page) {
 
 void ChooseView(int client, bool enabled) {
     opted[client] = enabled;
+    RefreshCorpses(0);
     if (!enabled) ReleaseIdle(client);
     if (!enabled && chosen[client]) {
         chosen[client] = 0;

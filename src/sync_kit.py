@@ -86,7 +86,7 @@ def create(packs,value,voice,notify,out):
             raise ValueError('总大小超过 1900 MiB，请减少资源')
         summary=dict(mode='sync',roles=roles,bytes=size)
         (result/'manifest.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf8')
-        guide=(ROOT/'sync/host.txt').read_text(encoding='utf8').replace('{game}',f'{ip}:{game}').replace('{port}',str(sync))
+        guide=(ROOT/'sync/host.txt').read_text(encoding='utf8')
         if parts:
             notify('合成单 VPK，校验手臂和状态头像')
             import handpack
@@ -94,7 +94,7 @@ def create(packs,value,voice,notify,out):
             (tmp/'combined/BP-Hands.data').rename(base/'BP-Hands.data')
             (tmp/'combined/bp-sync.vpk').rename(result/'bp-sync.vpk')
             summary['hands']=len(parts)
-            guide+='\n本机可直接安装 bp-sync.vpk。朋友使用新版 BP-Players.zip 自动合成，勿转发含本机游戏数据的 VPK。\n'
+            guide+='\n本次含手臂或头像组件。请上传配套的 BP/BP-Hands.data。输出根目录的 bp-sync.vpk 仅供本机测试，请勿转发或与助手包叠装。\n'
             (result/'manifest.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf8')
         (result/'部署步骤.txt').write_text(guide,encoding='utf-8-sig')
         result.rename(dest)

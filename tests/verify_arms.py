@@ -21,6 +21,14 @@ def inspect(folder,meta):
     vvd=model.with_suffix('.vvd').read_bytes()
     count=meta['vertices']
     assert count>0 and count<65536
+    if meta.get('compact'):
+        assert count<=4096 and meta['materials']==['gloves']
+        assert (folder/'gloves.tga').stat().st_size>=2048*2048*3
+        if (folder/'mesh.json').exists():
+            import json
+            source=json.loads((folder/'mesh.json').read_text())
+            if source['source_triangles']>source['triangles'][0]:
+                assert meta['independent_source']
     start=struct.unpack_from('<i',vvd,56)[0]
     rows=np.frombuffer(vvd,dtype=np.uint8,offset=start,count=count*48).reshape(-1,48)
     weights=rows[:,:12].copy().view('<f4')
@@ -45,8 +53,9 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('source',nargs='?',type=Path)
     parser.add_argument('--high',action='store_true')
+    parser.add_argument('--compact',action='store_true',help='Compile the independent multiplayer hand layer')
     args=parser.parse_args()
-    high=args.high
+    high=args.high or args.compact
     refs=read_files(GAME,[arms.model_name(role) for role in ROLES])
     assert len(refs)==8
     (ROOT/'work').mkdir(exist_ok=True)
@@ -57,10 +66,12 @@ def main():
             if src.suffix=='.npz':
                 shutil.copyfile(src,folder/'mesh0.npz')
                 full=src.with_name('hands-source.npz')
+                if args.compact:
+                    shutil.copyfile(src.with_name('atlas.tga'),folder/'atlas.tga')
                 if high and full.exists():
                     shutil.copyfile(full,folder/full.name)
             else:
-                blender(folder,'bake','high' if high else 'low','toon','hands',blend=src)
+                blender(folder,'bake','high' if args.high else 'low','toon','hands',blend=src)
             (folder/'game').mkdir()
             shutil.copyfile(GAME/'left4dead2/gameinfo.txt',folder/'game/gameinfo.txt')
         for role in ROLES:
@@ -68,7 +79,7 @@ def main():
             rig=arms.skeleton(ref)
             print(role,len(rig),'bind nodes')
             if args.source:
-                info=arms.compile_arms(GAME,folder,role,BIN/'studiomdl.exe',run,ref,high=high)
+                info=arms.compile_arms(GAME,folder,role,BIN/'studiomdl.exe',run,ref,high=high,compact=blender if args.compact else None)
                 inspect(folder,info)
                 print(info,flush=True)
     print('Passed all 8 first-person skeleton checks'+(' and hand mesh compilations.' if args.source else '.'))

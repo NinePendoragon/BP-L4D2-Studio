@@ -21,10 +21,10 @@ import motion
 import look
 import portraits
 from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, exposed_shoulders
-from audio import build_voice, voice_code, reaction
+from audio import DEFAULT_GAIN_DB, build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.36'
+VERSION='1.0.0-rc.38'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -204,6 +204,21 @@ def materials(folder, addon, slot, kinds):
                 atlas_bytes=len(raw),texture_format={13:'DXT1',15:'DXT5'}.get(struct.unpack_from('<I',raw,52)[0],'other'))
 
 
+def glove_material(folder,addon,slot):
+    dest=addon/'materials/models/bpl4d2'/slot
+    (folder/'gloves.txt').write_text('nomip 0\nnolod 0\n',encoding='ascii')
+    run(folder,[BIN/'vtex.exe','-nopause','-nop4','-game',folder/'game',
+                '-outdir',dest,folder/'gloves.tga'],'gloves-vtex')
+    (dest/'gloves.pwl.vtf').unlink(missing_ok=True)
+    raw=(dest/'gloves.vtf').read_bytes()
+    if (raw[:4]!=b'VTF\0' or struct.unpack_from('<HH',raw,16)!=(2048,2048)
+            or raw[56]<2 or struct.unpack_from('<I',raw,52)[0]!=13):
+        raise ValueError('手臂贴图格式错误')
+    (dest/'gloves.vmt').write_text('"VertexLitGeneric"\n{\n'
+        f' "$basetexture" "models/bpl4d2/{slot}/gloves"\n "$halflambert" "1"\n}}\n',encoding='ascii')
+    return len(raw)
+
+
 def compile_model(folder,role,adjust_clothing=True,character=None,*,variant=False):
     bones=prepare(KIT,role,folder,character)
     game=folder/'game'
@@ -329,6 +344,8 @@ def stage_model(folder,role,kinds,icons=True,first_person=None,character=None):
         kinds=sorted(set(kinds).union(first_person['materials']))
     info=materials(folder,addon,character or slot,kinds)
     info['animations']=check_role(GAME,role,mdl)
+    if character and first_person and first_person['compact']:
+        first_person['texture_bytes']=glove_material(folder,addon,character)
     info['arms']=first_person
     info["portraits"]=icon_textures(folder,addon,role) if icons else {}
     info.update(bones=struct.unpack_from('<I',mdl,156)[0],lod_vertices=struct.unpack_from('<3I',vvd,16))
@@ -393,7 +410,16 @@ def build_model(args,stage,out):
     elif getattr(args,'character',None) is not None or getattr(args,'save_sha256',None):
         raise ValueError('只有 JSON 存档支持角色编号和存档校验')
     progress(8,'读取模型、恢复绑定姿势并烘焙图集')
-    hands=['hands'] if args.arms and args.quality=='high' else []
+    import handpack
+    shared=handpack.shared_pack() if args.arms else None
+    if shared:
+        meta['shared_hands']=handpack.SHARED
+        if not character:
+            # Keep the eight-slot replacement separate; multiple replacement
+            # VPKs must never claim the same material or other players' arms.
+            (out/'Shared').mkdir()
+            shutil.copyfile(ROOT/'output'/handpack.SHARED,out/'Shared'/handpack.SHARED)
+    hands=['hands'] if args.arms and not shared and (character or args.quality=='high') else []
     blender(stage,'bake',args.quality,args.style,*hands,blend=blend)
     meta=json.loads((stage/'mesh.json').read_text())
     meta.update(role=args.role,quality=args.quality,**origin)
@@ -420,18 +446,19 @@ def build_model(args,stage,out):
     meta['body_fit']=json.loads((stage/'proportions.json').read_text(encoding='utf8'))
     meta['pose_checks']=json.loads((stage/'motion.json').read_text(encoding='utf8'))
     first_person=None
-    if args.arms:
-        progress(58,'适配第一人称手臂和手指')
+    if args.arms and not shared:
+        progress(58,'精简联机手臂，烘焙专用手套贴图' if character else '适配第一人称手臂和手指')
         try:
             first_person=arms.compile_arms(GAME,stage,args.role,BIN/'studiomdl.exe',run,
-                                           high=meta['quality']=='high')
+                                           high=bool(character) or meta['quality']=='high',
+                                           compact=blender if character else None)
         except Exception as exc:
             if not character:
                 raise
             meta['hands_error']=str(exc)
             progress(60,'手臂未生成，继续制作独立模型')
     progress(65,'生成角色与头像预览' if args.icons else '生成角色预览')
-    blender(stage,'preview',out/'preview.png','icons' if args.icons or (character and first_person) else 'model',*(['arms'] if first_person else []),
+    blender(stage,'preview',out/'preview.png','icons' if args.icons or (character and (first_person or shared)) else 'model',*(['arms'] if first_person else []),
             *(['detail'] if first_person and first_person['high_detail'] else []),
             *(['lighting'] if args.style=='toon' else []))
     progress(72,'转换材质并验证角色资源')
@@ -462,11 +489,11 @@ def build_model(args,stage,out):
     package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)
     meta['model']['vpk_bytes']=output.stat().st_size
     if character:
-        if first_person:
+        if first_person or shared:
             try:
-                import handpack
                 handpack.render_panels(stage,GAME,BIN,run)
-                meta['hands_part']=handpack.write_part(output,stage/'game'/first_person['path'],out)
+                compiled=None if shared else stage/'game'/first_person['path']
+                meta['hands_part']=handpack.write_part(output,compiled,out,icons=stage/'icons')
             except Exception as exc:
                 meta['hands_error']=str(exc)
                 print('独立手臂失败，已保留角色包。'+str(exc),flush=True)
@@ -496,7 +523,7 @@ if __name__=='__main__':
     parser.add_argument('--number',type=int,choices=range(1,33),help='独立角色编号 1–32，不填则替换原版幸存者')
     parser.add_argument('--keep-original',action='store_true',help='保留对白，仅替换反应，不加入动作脚本')
     parser.add_argument('--friendly-fire',action='store_true',help='用受击短音替换队友误伤抱怨')
-    parser.add_argument('--voice-gain',type=int,choices=[0,8,12],default=8,help='反应语音增益（dB），自动限制峰值')
+    parser.add_argument('--voice-gain',type=int,choices=[0,8,12],default=DEFAULT_GAIN_DB,help='角色语音增益（dB），默认 +12，自动限制峰值')
     parser.add_argument('--role',choices=list(ROLES),default='Zoey')
     parser.add_argument('--quality',choices=['low','balanced','high'],default='balanced')
     parser.add_argument('--style',choices=['toon','base'],default='toon')

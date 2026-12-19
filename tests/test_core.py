@@ -11,6 +11,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
 import actions
+import audio
 from arms import smooth_skin, split_corners, cuff_falloff
 from garments import adjust
 from motion import intersects
@@ -20,6 +21,25 @@ from source import body_frame, humanoid, rotation, shoulder_rotation, exposed_sh
 
 
 class ExportTests(unittest.TestCase):
+    def test_default_voice_gain_and_limiter(self):
+        self.assertEqual(audio.DEFAULT_GAIN_DB,12)
+        source=np.repeat([1000,-1000,20000,-32768,12000],441).astype('<i2')
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'voice.wav'
+            for db,expected in [(0,1000),(8,2512),(audio.DEFAULT_GAIN_DB,3981)]:
+                with wave.open(str(path),'wb') as stream:
+                    stream.setparams((1,2,44100,len(source),'NONE','not compressed'))
+                    stream.writeframes(source.tobytes())
+                audio.amplify(path,db)
+                with wave.open(str(path)) as stream:
+                    self.assertEqual(stream.getnframes(),len(source))
+                    samples=np.frombuffer(stream.readframes(len(source)),'<i2').astype(int)
+                self.assertEqual(samples[0],expected)
+                if db:
+                    self.assertLessEqual(np.abs(samples).max(),30000)
+                else:
+                    np.testing.assert_array_equal(samples,source)
+
     def test_vpk_filenames(self):
         filename=actions.vpk_filename
         name=actions.filename_label('  晴岚  ',encoding='gbk')

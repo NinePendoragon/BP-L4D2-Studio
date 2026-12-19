@@ -436,13 +436,22 @@ def fit(data,bones,high=False):
     return {k:np.concatenate([left[k],right[k]]) for k in left}
 
 
-def compile_arms(game,folder,role,compiler,run,reference=None,high=False):
+def compile_arms(game,folder,role,compiler,run,reference=None,high=False,compact=None):
     name=model_name(role)
     bones=skeleton(reference if reference is not None else read_files(game,[name])[name])
     source=folder/'hands-source.npz'
     with np.load(source if high and source.exists() else folder/'mesh0.npz') as data:
         mesh=fit(dict(data),bones,high)
-    kinds=write_mesh(folder/'arms.smd',mesh,bones,mesh['xyz'],mesh['normals'],mesh['ids'],mesh['weights'])
+    original_faces=len(mesh['faces'])
+    if compact:
+        np.savez(folder/'full.npz',**mesh)
+        compact(folder,'compact_arms')
+        with np.load(folder/'compact.npz') as archive:
+            mesh=dict(archive)
+        if not (folder/'gloves.tga').is_file():
+            raise ValueError('未生成专用手臂图集')
+    compiled_mesh=dict(mesh,slots=np.full(len(mesh['faces']),'gloves')) if compact else mesh
+    kinds=write_mesh(folder/'arms.smd',compiled_mesh,bones,mesh['xyz'],mesh['normals'],mesh['ids'],mesh['weights'])
     qc=[f'$modelname "{name[7:]}"',f'$cdmaterials "models/bpl4d2/{ROLES[role]}"',
         '$body arms "arms.smd"','$sequence idle "arms.smd" fps 1',
         *[f'$bonemerge "{row[1]}"' for row in bones.values()]]
@@ -457,10 +466,13 @@ def compile_arms(game,folder,role,compiler,run,reference=None,high=False):
     vtx=mdl.with_suffix('.dx90.vtx').read_bytes()
     if vvd[:4]!=b'IDSV' or not (mdl.read_bytes()[8:12]==vvd[8:12]==vtx[16:20]):
         raise ValueError('手臂网格校验失败')
+    vertices=struct.unpack_from('<I',vvd,16)[0]
+    if compact and not 0<vertices<=4096:
+        raise ValueError(f'轻量手臂编译后有 {vertices} 个顶点，超出预算')
     np.savez(folder/'arms.npz',**{k:mesh[k] for k in ('xyz','faces','slots','uv')})
     return dict(path=name,bones=len(compiled),triangles=len(mesh['faces']),materials=kinds,
                 high_detail=high,independent_source=high and source.exists(),
-                vertices=struct.unpack_from('<I',vvd,16)[0],max_bind_error=float(error))
+                vertices=vertices,max_bind_error=float(error),compact=bool(compact),source_triangles=original_faces)
 
 
 def include(folder,addon,info):
