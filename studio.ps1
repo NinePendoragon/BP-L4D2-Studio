@@ -317,7 +317,7 @@ function Toggle-Controls([bool]$enabled) {
     $Arms.IsEnabled = $enabled
     $Icons.IsEnabled = $enabled -and $CharacterNumber.SelectedIndex -eq 0
     $Actions.IsEnabled = $FriendlyFire.IsEnabled = $VoiceGain.IsEnabled -and $Icons.IsEnabled
-    foreach ($control in $Browse,$FastDLButton,$Voice,$Survivor,$Quality,$Shading,$CharacterName,$CharacterNumber,$UseEnglishName,$EnglishName,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
+    foreach ($control in $ReuseBuild,$Browse,$FastDLButton,$Voice,$Survivor,$Quality,$Shading,$CharacterName,$CharacterNumber,$UseEnglishName,$EnglishName,$ClothFit,$PathsButton) { $control.IsEnabled = $enabled }
 }
 function Show-Result([string]$path) {
     $script:outDir = $path
@@ -382,6 +382,12 @@ function Show-Result([string]$path) {
     } elseif ($report.server) { $Status.Text += "。专服包在 server 目录，文件名为 $([IO.Path]::GetFileName($report.server.path))" }
     if (!$report.number -and $report.shared_hands) { $Status.Text += ' · Shared 中的全员裸手只安装一次' }
     if ($report.server_error) { $Status.Text = "已保留 $filename。专服包生成失败，$($report.server_error)" }
+    if ($null -ne $report.seconds) {
+        $parts = @{body='三档模型'; visual='外观和预览'; voice='语音'; rigs='动作'; result='完整成品'}
+        $hits = @($report.reused | Where-Object { $_ } | ForEach-Object { $parts[$_] })
+        $Hint.Text = if ($hits.Count) { '复用' + ($hits -join '、') } else { '重新制作' }
+        $Hint.Text += (' · {0:N1} 秒' -f $report.seconds)
+    }
     $Status.ToolTip=$Status.Text
     $OptionsScroll.ScrollToEnd()
 }
@@ -421,6 +427,7 @@ function Get-ExportArguments($row, [switch]$Silent) {
     if (!$opt.Actions) { $arg += ' --keep-original' }
     if ($opt.FriendlyFire -and $sound -ne 'off') { $arg += ' --friendly-fire' }
     $arg += ' --role '+$role+' --voice '+$sound
+    if (!$ReuseBuild.IsChecked) { $arg += ' --rebuild' }
     return $arg
 }
 

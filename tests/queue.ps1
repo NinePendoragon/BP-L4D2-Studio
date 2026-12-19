@@ -30,7 +30,12 @@ try {
     if ($Arms.IsChecked -or !$Icons.IsChecked -or $EnglishName.Text -ne 'A1' -or $Voice.SelectedIndex -ne 6) { throw 'Lost stock options' }
     $Queue.SelectedIndex=1
     if (!$Arms.IsChecked -or $Icons.IsChecked -or $EnglishName.Text -or $Quality.SelectedIndex -ne 2) { throw 'Lost independent options' }
+    if (!$ReuseBuild.IsChecked) {throw 'Reuse should be enabled by default'}
+    $ReuseBuild.IsChecked=$false
+    if ((Get-ExportArguments $Queue.Items[0].Tag) -notmatch '--rebuild') {throw 'Missing forced rebuild'}
+    $ReuseBuild.IsChecked=$true
     $a=Get-ExportArguments $Queue.Items[0].Tag
+    if ($a -match '--rebuild') {throw 'Unexpected forced rebuild'}
     $b=Get-ExportArguments $Queue.Items[1].Tag
     foreach ($part in '--role Coach','--name="One"','--english-name=A1','--character 1','--no-arms','--voice AVF05','--voice-gain 8') { if (!$a.Contains($part)) { throw $a } }
     foreach ($part in '--role Francis','--name="Two"','--character 2','--number 12','--no-icons','--quality high','--voice off','--voice-gain 12') { if (!$b.Contains($part)) { throw $b } }

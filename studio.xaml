@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BP L4D2 Studio · 1.0 RC38" Width="1090" Height="748" MinWidth="860" MinHeight="440"
+        Title="BP L4D2 Studio · 1.0.0" Width="1090" Height="748" MinWidth="860" MinHeight="440"
         WindowStartupLocation="CenterScreen" Background="#F3F6FB" FontFamily="Segoe UI, Microsoft YaHei UI, Yu Gothic UI"
         FontSize="14" Foreground="#182840" UseLayoutRounding="True" AllowDrop="True">
   <Window.Resources>
@@ -84,7 +84,7 @@
                 Background="#254479" BorderBrush="#6384BC" Content="已有 VPK 分发" ToolTip="用已导出的独立角色 VPK 制作专服包"/>
         <StackPanel VerticalAlignment="Center">
           <TextBlock Text="L4D2 MOD 工坊" Foreground="White" FontSize="21" FontWeight="SemiBold"/>
-          <TextBlock Text="蓝色协议存档   /   求生之路 2     ·     RC38" FontSize="12" Foreground="#C1D7FF" Margin="0,2,0,0"/>
+          <TextBlock Text="蓝色协议存档   /   求生之路 2     ·     1.0.0" FontSize="12" Foreground="#C1D7FF" Margin="0,2,0,0"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -123,6 +123,8 @@
           <Button Name="RemoveItem" DockPanel.Dock="Right" Content="移除当前" Padding="9,4" IsEnabled="False" ToolTip="只从队列移除，保留原文件和导出结果"/>
           <CheckBox Name="SelectAll" Content="全选" IsEnabled="False"/>
         </DockPanel>
+        <CheckBox DockPanel.Dock="Bottom" Name="ReuseBuild" IsChecked="True" Content="复用已生成的内容" Margin="2,10,0,0"
+                  ToolTip="按角色复用已校验的模型、动作和语音。取消勾选可强制重新制作并更新缓存。"/>
         <TextBlock DockPanel.Dock="Bottom" Name="QueueNote" Style="{StaticResource Note}" Text="点击角色设置名字与骨架，勾选后一起生成。" Margin="2,10,2,0"/>
         <ListBox Name="Queue" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" AutomationProperties.Name="角色队列">
           <ListBox.ItemContainerStyle>

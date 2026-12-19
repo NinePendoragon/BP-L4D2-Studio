@@ -1,4 +1,4 @@
-BP Sync RC38 ｜ Linux 服主部署
+BP Sync · 工坊 1.0.0 ｜ Linux 服主部署
 连接资料只在本机和可信玩家之间传递。BP 含签名私钥，不能发送给玩家或放进网站。只分享有权分发的资源。HTTP 传输不保密。
 
 先确认环境
@@ -6,8 +6,9 @@ BP Sync RC38 ｜ Linux 服主部署
 扩展下载 https://github.com/Mikusch/safeproxy/releases/tag/1.2.0
 游戏服根目录下应有两个并列文件夹 BP/ 和 left4dead2/。若已经有 BP/bp_reload 和 BP/private.pem，请按 A 更新。新服按 B 安装。两条路线只选一条。
 
-A　旧服升级到 RC38
-1. 用 RC38 重导全部角色，沿用原编号和动作语音开关。旧 VPK 直接重新打包不会修改身高或膝盖。通知玩家退出游戏，停止游戏专服和同步服务。备份完整的 BP、left4dead2/addons 和原服玩家资料到非公开位置。
+A　更新已有专服
+仅升级桌面工坊无需更新专服。工坊 1.0.0 沿用 RC38 选角插件。需要更新游戏资源时按以下步骤操作。
+1. 用新版工坊重导全部角色，沿用原编号和动作语音开关。旧 VPK 直接重新打包不会修改身高或膝盖。通知玩家退出游戏，停止游戏专服和同步服务。备份完整的 BP、left4dead2/addons 和原服玩家资料到非公开位置。
 2. 保留原服 BP/private.pem、public.txt 和 config.json，确认 voice 与新分发选项一致。保留 manifest、blobs 和 previous。不要用新 BP 直接覆盖整个旧目录。
 3. 从本次输出的 BP 里取 models、fastdl、src、voice 整个目录替换对应旧目录，不保留旧编号。更新 bp_reload、serve.sh 和 rollback.sh。保留自己的服务配置。
 4. 同时更新 BP/BP-Hands.data。新包无此文件就把旧文件移出 BP 备份。无需上传单独的手模或本机合成的 bp-sync.vpk。

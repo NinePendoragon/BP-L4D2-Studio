@@ -22,7 +22,7 @@ FILES=[
     'setup-voice.cmd','setup-voice.ps1','voice/Program.cs','voice/BPVoice.csproj',
     'voice/packages.lock.json','voice/scenes.json','voice/feedback.json','voice/fire-skills.json','voice/pickup-lines.json','src/mapspawn_addon.nut','src/director_base_addon.nut','src/audio_rc17.nut','src/scenes_rc17.nut',
 ]
-MODULES='save_bridge actions arms compact_arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack look garments motion palette portraits preview source stock worker'
+MODULES='reuse save_bridge actions arms compact_arms audio bake blend_input build delivery fastdl sync_server sync_kit rigs handpack look garments motion palette portraits preview source stock worker'
 
 
 def scan_bytes(name,data):
@@ -51,7 +51,8 @@ def scan_bytes(name,data):
 def main():
     out=ROOT/'release'
     out.mkdir(exist_ok=True)
-    archive=out/f'BP-L4D2-Studio-{VERSION}-trial.zip'
+    suffix='-trial' if '-' in VERSION else ''
+    archive=out/f'BP-L4D2-Studio-{VERSION}{suffix}.zip'
     files=FILES+[f'src/{module}.py' for module in MODULES.split()]
     env=(ROOT/'env.cmd').read_text(encoding='utf8')
     env=re.sub(r'(?m)^set "(BP_BLENDER|BP_PAK_DIR|L4D2_ROOT)=.*$',r'set "\1="',env)

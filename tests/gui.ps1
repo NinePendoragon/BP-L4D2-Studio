@@ -1,4 +1,4 @@
-# Exercise the actual WPF templates without opening a visible window.
+﻿# Exercise the actual WPF templates without opening a visible window.
 param([string]$ResultPath)
 $ErrorActionPreference='Stop'
 if ($ResultPath) { $ResultPath=(Resolve-Path -LiteralPath $ResultPath).Path }
@@ -100,6 +100,7 @@ try {
         $window.UpdateLayout()
         Show-Result $ResultPath
         $info=Get-Content -LiteralPath "$ResultPath\report.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($info.reused -contains 'result' -and $Hint.Text -notmatch '复用完整成品') {throw 'Missing cache status'}
         if ($info.filename -and !$Status.Text.Contains($info.filename)) {throw 'Wrong VPK name in result'}
         $window.UpdateLayout()
         if (!$ResultView.IsVisible -or !$BackButton.IsVisible -or !$Portrait.Source -or

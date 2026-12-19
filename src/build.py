@@ -16,6 +16,8 @@ import tempfile
 import numpy as np
 
 import actions
+import reuse
+import time
 import arms
 import motion
 import look
@@ -24,7 +26,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, expose
 from audio import DEFAULT_GAIN_DB, build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0-rc.38'
+VERSION='1.0.0'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'
@@ -363,6 +365,7 @@ def blender(folder,script,*args,blend=None):
 
 
 def build(args):
+    started=time.monotonic()
     args.name=actions.display_name(args.name)
     args.file_label=actions.filename_label(args.name,args.english_name,'mbcs' if os.name=='nt' else None)
     if args.number:
@@ -380,7 +383,12 @@ def build(args):
         stage=Path(d)
         out=stage/'result'
         out.mkdir()
-        meta=build_model(args,stage,out)
+        cache=reuse.Cache(ROOT/'work'/'reuse-v1',getattr(args,'rebuild',False))
+        try:
+            meta=build_model(args,stage,out,cache)
+        finally:
+            cache.trim()
+        meta.update(reused=cache.hits,seconds=round(time.monotonic()-started,2))
         meta.update(version=VERSION,slot=ROLES[args.role],display_name=args.name,number=args.number,
                     english_name=args.english_name)
         meta['sha256']={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(out.glob('*.vpk'))}
@@ -390,39 +398,166 @@ def build(args):
     return 2 if any(k in meta for k in ('audio_error','server_error','hands_error')) else 0
 
 
-def build_model(args,stage,out):
+def build_model(args,stage,out,cache):
     character=actions.CHARACTERS[args.number-1] if args.number else None
     source=blend=args.blend.resolve()
     if source.suffix.lower() not in ('.json','.blend') or not source.is_file():
         raise ValueError("请选择蓝色协议 JSON 存档或 .blend 文件")
-    for p in (BLENDER,KIT,GAME/'left4dead2/gameinfo.txt',*(BIN/(n+'.exe') for n in ['studiomdl','vtex','vpk'])):
+    tools=[BLENDER,KIT,GAME/'left4dead2/gameinfo.txt',*(BIN/(n+'.exe') for n in ['studiomdl','vtex','vpk'])]
+    for p in tools:
         if not p.is_file():
             raise FileNotFoundError(str(p))
     origin={'source':source.name}
+    scripts=None
     if source.suffix.lower()=='.json':
         import save_bridge
-        digest, (_, (slot, _))=save_bridge.selected(source,args.character,args.save_sha256)
+        digest, (appearance, (slot, title))=save_bridge.selected(source,args.character,args.save_sha256)
         scripts=save_bridge.prepare_environment()
         origin.update(source_slot=slot,source_sha256=digest)
-        progress(3,f'读取存档中的第 {slot} 个角色，组装外观与服装')
-        blender(stage,'save_bridge',scripts,source,str(slot),digest)
-        blend=stage/'input.blend'
+        # Verify the entire selected save above, but a sibling's edits should
+        # not invalidate the current character when the queue is reopened.
+        identity=reuse.key(appearance,slot,title)
     elif getattr(args,'character',None) is not None or getattr(args,'save_sha256',None):
         raise ValueError('只有 JSON 存档支持角色编号和存档校验')
-    progress(8,'读取模型、恢复绑定姿势并烘焙图集')
+    else:
+        identity=reuse.digest(source)
     import handpack
     shared=handpack.shared_pack() if args.arms else None
+    speaker=None if character else ('teengirl' if args.role=='Zoey' else ROLES[args.role])
+    progress(2,'核对角色和本机资源')
+    try:
+        inputs,voice_inputs=reuse.inputs(ROOT,GAME,tools,scripts,args.voice,speaker)
+    except OSError:
+        cache.enabled=False
+        inputs=voice_inputs=None
+    body_key=reuse.key(inputs,identity,args.number,args.role,args.quality,args.style,args.clothing)
+    visual_key=reuse.key(body_key,args.arms,bool(shared),args.icons)
+    audio_key=reuse.key(voice_inputs,character or ROLES[args.role],args.voice_gain,args.friendly_fire,args.keep_original)
+    shared_path=ROOT/'output'/handpack.SHARED
+    result_key=reuse.key(visual_key,args.name,args.english_name,args.voice,
+                         audio_key if args.voice!='off' else None,reuse.digest(shared_path) if shared else None)
+    meta=cache.load('result',result_key,out)
+    if meta is not None:
+        progress(98,'复用完整角色包，已校验全部文件')
+        meta.update(origin)
+        return meta
+
+    work=stage/'assets'
+    work.mkdir()
+    # A cached preview does not include the source meshes. If the rig
+    # snapshot was evicted, resume at the body stage to rebuild all slots.
+    have_rigs=bool(character) and cache.load('rigs',body_key,work) is not None
+    meta=cache.load('visual',visual_key,work) if not character or have_rigs else None
+    if meta is None:
+        body=cache.load('body',body_key,work)
+        if body is None:
+            if scripts:
+                progress(3,f'读取存档中的第 {slot} 个角色，组装外观与服装')
+                blender(stage,'save_bridge',scripts,source,str(slot),digest)
+                blend=stage/'input.blend'
+            work,meta,kinds=bake_body(args,work,blend,character)
+            # A retry may switch to a nested stage and a different mesh.
+            have_rigs=False
+            if (work/'rigs').is_dir():
+                shutil.rmtree(work/'rigs')
+            if 'rigs' in cache.hits:
+                cache.hits.remove('rigs')
+            keep=['mesh0.npz','mesh1.npz','mesh2.npz','hands-source.npz','preview.npz',
+                  'atlas.tga','portrait-source.tga','game/gameinfo.txt','game/models/survivors']
+            cache.save('body',body_key,work,[work/n for n in keep],dict(meta=meta,kinds=kinds))
+        else:
+            progress(52,'复用三档模型、烘焙贴图和主骨架')
+            meta,kinds=body['meta'],body['kinds']
+        prepare_visual(args,work,character,shared,meta,kinds)
+        if 'hands_error' not in meta:
+            keep=['model','renders','icons','game/models/weapons']
+            cache.save('visual',visual_key,work,[work/n for n in keep],meta)
+    else:
+        progress(74,'复用模型、手臂和预览')
+    for image in (work/'renders').iterdir():
+        image.rename(out/image.name)
     if shared:
         meta['shared_hands']=handpack.SHARED
         if not character:
-            # Keep the eight-slot replacement separate; multiple replacement
-            # VPKs must never claim the same material or other players' arms.
             (out/'Shared').mkdir()
-            shutil.copyfile(ROOT/'output'/handpack.SHARED,out/'Shared'/handpack.SHARED)
-    hands=['hands'] if args.arms and not shared and (character or args.quality=='high') else []
+            shutil.copyfile(shared_path,out/'Shared'/handpack.SHARED)
+    first_person=meta['model']['arms']
+    stage=work
+    meta['audio']=None
+    if args.voice!='off':
+        progress(82,'本地解析语音事件并匹配原版采样长度')
+        try:
+            # Keep incomplete audio isolated until all checks have passed.
+            audio=stage/'audio'
+            code=voice_code(meta,args.voice)
+            token=reuse.key(audio_key,code)
+            audio.mkdir()
+            stats=cache.load('voice',token,audio)
+            if stats is None:
+                stats=build_voice(GAME,character or ROLES[args.role],stage/'bank',audio,code,
+                                  args.friendly_fire,args.voice_gain,not args.keep_original)
+                validate_payload(audio,args.role,stats,character)
+                if not stats.get('action_warning'):
+                    cache.save('voice',token,audio,audio.iterdir(),stats)
+            else:
+                progress(84,'复用已校验的语音')
+                validate_payload(audio,args.role,stats,character)
+            for name in ('sound','scripts'):
+                if (audio/name).exists():
+                    (audio/name).rename(stage/'model'/name)
+            meta['audio']=dict(stats,integrated=True)
+        except Exception as exc:
+            for name in ('sound','scripts'):
+                path=stage/'model'/name
+                if path.exists():
+                    shutil.rmtree(path)
+            meta['audio_error']=str(exc)
+            print('语音失败，已保留模型包。'+str(exc),flush=True)
+    progress(89 if character else 96,'合并并逐项校验角色 VPK')
+    output=out/actions.vpk_filename(args.role,args.file_label,args.number)
+    meta['filename']=output.name
+    package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)
+    meta['model']['vpk_bytes']=output.stat().st_size
+    if character:
+        if (first_person or shared) and 'hands_error' not in meta:
+            try:
+                compiled=None if shared else stage/'game'/first_person['path']
+                meta['hands_part']=handpack.write_part(output,compiled,out,icons=stage/'icons')
+            except Exception as exc:
+                meta['hands_error']=str(exc)
+                print('独立手臂失败，已保留角色包。'+str(exc),flush=True)
+        import rigs
+        if have_rigs:
+            progress(94,'复用七套附加动作，更新模型引用')
+            meta['rigs_part']=rigs.bundle(output,args.role,stage/'rigs',out)
+        else:
+            meta['rigs_part']=rigs.compile_set(output,stage,args.role,args.clothing,out)
+            assets=(stage/'rigs').glob('*/game/models/survivors')
+            cache.save('rigs',body_key,stage,assets,{})
+        meta['character_model']=f'models/survivors/{character}.mdl'
+        meta['server']=dict(path=output.name,shared=True,bytes=output.stat().st_size,
+                            sha256=hashlib.sha256(output.read_bytes()).hexdigest())
+    elif meta['audio'] and meta['audio'].get('actions'):
+        progress(98,'生成自建专服语音包，校验脚本和音频')
+        try:
+            meta['server']=package_server(stage,stage/'model',out,args.role,meta['audio'],args.file_label)
+        except Exception as exc:
+            shutil.rmtree(out/'server',ignore_errors=True)
+            meta['server_error']=str(exc)
+            print('专服包生成失败，已保留玩家完整包。'+str(exc),flush=True)
+    if not any(k in meta for k in ('audio_error','server_error','hands_error')) and not (meta['audio'] or {}).get('action_warning'):
+        cache.save('result',result_key,out,out.iterdir(),meta)
+    meta.update(origin)
+    return meta
+
+
+def bake_body(args,stage,blend,character):
+    progress(8,'读取模型、恢复绑定姿势并烘焙图集')
+    # Keep the source mesh available when switching hand modes later.
+    hands=['hands'] if character or args.quality=='high' else []
     blender(stage,'bake',args.quality,args.style,*hands,blend=blend)
     meta=json.loads((stage/'mesh.json').read_text())
-    meta.update(role=args.role,quality=args.quality,**origin)
+    meta.update(role=args.role,quality=args.quality)
     progress(36,'适配 '+args.role+' 骨架和三档 LOD')
     retries=('compact','low',None)
     if args.quality=='high':
@@ -441,10 +576,14 @@ def build_model(args,stage,out):
             stage.mkdir()
             blender(stage,'bake',quality,args.style,retry,*hands,blend=blend)
             meta=json.loads((stage/'mesh.json').read_text())
-            meta.update(role=args.role,quality=quality,requested_quality=args.quality,**origin)
+            meta.update(role=args.role,quality=quality,requested_quality=args.quality)
     meta['clothing_adjusted']=args.clothing
     meta['body_fit']=json.loads((stage/'proportions.json').read_text(encoding='utf8'))
     meta['pose_checks']=json.loads((stage/'motion.json').read_text(encoding='utf8'))
+    return stage,meta,kinds
+
+
+def prepare_visual(args,stage,character,shared,meta,kinds):
     first_person=None
     if args.arms and not shared:
         progress(58,'精简联机手臂，烘焙专用手套贴图' if character else '适配第一人称手臂和手指')
@@ -457,60 +596,21 @@ def build_model(args,stage,out):
                 raise
             meta['hands_error']=str(exc)
             progress(60,'手臂未生成，继续制作独立模型')
+    (stage/'renders').mkdir()
     progress(65,'生成角色与头像预览' if args.icons else '生成角色预览')
-    blender(stage,'preview',out/'preview.png','icons' if args.icons or (character and (first_person or shared)) else 'model',*(['arms'] if first_person else []),
+    blender(stage,'preview',stage/'renders/preview.png','icons' if args.icons or (character and (first_person or shared)) else 'model',*(['arms'] if first_person else []),
             *(['detail'] if first_person and first_person['high_detail'] else []),
             *(['lighting'] if args.style=='toon' else []))
     progress(72,'转换材质并验证角色资源')
     meta['model']=stage_model(stage,args.role,kinds,args.icons,first_person,character)
-    meta['audio']=None
-    if args.voice!='off':
-        progress(82,'本地解析语音事件并匹配原版采样长度')
+    if character and (first_person or shared):
+        import handpack
         try:
-            # Keep incomplete audio isolated until all checks have passed.
-            audio=stage/'audio'
-            stats=build_voice(GAME,character or ROLES[args.role],stage/'bank',audio,voice_code(meta,args.voice),
-                              args.friendly_fire,args.voice_gain,not args.keep_original)
-            validate_payload(audio,args.role,stats,character)
-            for name in ('sound','scripts'):
-                if (audio/name).exists():
-                    (audio/name).rename(stage/'model'/name)
-            meta['audio']=dict(stats,integrated=True)
+            handpack.render_panels(stage,GAME,BIN,run)
         except Exception as exc:
-            for name in ('sound','scripts'):
-                path=stage/'model'/name
-                if path.exists():
-                    shutil.rmtree(path)
-            meta['audio_error']=str(exc)
-            print('语音失败，已保留模型包。'+str(exc),flush=True)
-    progress(89 if character else 96,'合并并逐项校验角色 VPK')
-    output=out/actions.vpk_filename(args.role,args.file_label,args.number)
-    meta['filename']=output.name
-    package(stage,stage/'model',output,args.role,meta['audio'],character,args.name)
-    meta['model']['vpk_bytes']=output.stat().st_size
-    if character:
-        if first_person or shared:
-            try:
-                handpack.render_panels(stage,GAME,BIN,run)
-                compiled=None if shared else stage/'game'/first_person['path']
-                meta['hands_part']=handpack.write_part(output,compiled,out,icons=stage/'icons')
-            except Exception as exc:
-                meta['hands_error']=str(exc)
-                print('独立手臂失败，已保留角色包。'+str(exc),flush=True)
-        import rigs
-        meta['rigs_part']=rigs.compile_set(output,stage,args.role,args.clothing,out)
-        meta['character_model']=f'models/survivors/{character}.mdl'
-        meta['server']=dict(path=output.name,shared=True,bytes=output.stat().st_size,
-                            sha256=hashlib.sha256(output.read_bytes()).hexdigest())
-    elif meta['audio'] and meta['audio'].get('actions'):
-        progress(98,'生成自建专服语音包，校验脚本和音频')
-        try:
-            meta['server']=package_server(stage,stage/'model',out,args.role,meta['audio'],args.file_label)
-        except Exception as exc:
-            shutil.rmtree(out/'server',ignore_errors=True)
-            meta['server_error']=str(exc)
-            print('专服包生成失败，已保留玩家完整包。'+str(exc),flush=True)
-    return meta
+            meta['hands_error']=str(exc)
+            progress(75,'状态头像失败，保留独立角色包')
+
 
 
 if __name__=='__main__':
@@ -531,6 +631,7 @@ if __name__=='__main__':
     parser.add_argument('--no-arms',dest='arms',action='store_false')
     parser.add_argument('--no-icons',dest='icons',action='store_false')
     parser.add_argument('--voice',default='auto',choices=['auto','off']+[f'AV{g}0{i}' for g in 'FM' for i in range(1,7)])
+    parser.add_argument('--rebuild',action='store_true',help='忽略已有导出缓存并重新生成')
     args=parser.parse_args()
     try:
         sys.exit(build(args))
