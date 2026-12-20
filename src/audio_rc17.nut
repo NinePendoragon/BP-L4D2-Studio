@@ -68,11 +68,14 @@ if (!("BPStudioAudioRC17" in getroottable())) {
         function down(actor) {
             return actor.IsIncapacitated() || NetProps.GetPropInt(actor,"m_isHangingFromLedge")!=0
         },
+        // Mixed rooms install a per-speaker playback guard in view.nut.
+        function voiceReady(actor) { return true },
         function feedback(actor,action,delay) {
             if (actor==null || !actor.IsSurvivor() || actor.IsDead() || actor.IsDying()) return
             local model=modelKey(actor)
             if (!(model in banks) || !(action in banks[model])) return
             if (action!="help" && (down(actor) || controller(actor)!=null)) return
+            if (!voiceReady(actor)) return false
             local speaker=state(actor)
             local last=speaker.last, previous=speaker.previous
             local key=action
@@ -216,7 +219,7 @@ if (!("BPStudioAudioRC17" in getroottable())) {
             local pick=RandomInt(0,clips.len()-1)
             if (clips.len()>1 && pick==visit.pick)
                 pick=(pick+RandomInt(1,clips.len()-1))%clips.len()
-            if (!idleVariant(actor,visit)) {
+            if (voiceReady(actor) && !idleVariant(actor,visit)) {
                 EmitSoundOn(clips[pick],actor)
                 mark(actor,2.9)
                 visit.pick=pick
@@ -291,6 +294,7 @@ if (!("BPStudioAudioRC17" in getroottable())) {
                 once("missing:"+model+action, "missing " + action + " for " + model)
                 return
             }
+            if (!voiceReady(actor)) return
             local group = banks[model][action]
             local speaker=state(actor)
             local last=speaker.last, previous=speaker.previous
@@ -328,7 +332,7 @@ if (!("BPStudioAudioRC17" in getroottable())) {
             if (!(model in banks) || !("pickup" in banks[model])) return
             local now=Time()
             local speaker=state(actor), previous=speaker.previous
-            if (now<speaker.pickupUntil) return
+            if (now<speaker.pickupUntil || !voiceReady(actor)) return
             local lines=banks[model].pickup
             local job=pickupItems[item]
             local key="pickup:"+job
@@ -436,21 +440,21 @@ if (!("BPStudioAudioRC17" in getroottable())) {
         bp.banks["models/survivors/survivor_"+slot+".mdl"] <- data.clips
     }
     bp.limitSounds()
+    local paths={}
     foreach (model,clips in bp.banks) {
-        local paths={}
         foreach (action,groups in clips) {
             if (action=="lines") {
                 foreach (pair in groups) paths[pair[0]] <- true
             } else foreach (group in groups)
                 foreach (clip in group) paths[action=="pickup" ? clip[0] : clip] <- true
         }
-        foreach (path,_ in paths) {
-            try {
-                if ("PrecacheSound" in getroottable()) PrecacheSound(path)
-                else world.PrecacheSound(path)
-                loaded++
-            } catch (err) { printl("[BPStudio] precache failed " + path + ": " + err) }
-        }
+    }
+    foreach (path,_ in paths) {
+        try {
+            if ("PrecacheSound" in getroottable()) PrecacheSound(path)
+            else world.PrecacheSound(path)
+            loaded++
+        } catch (err) { printl("[BPStudio] precache failed " + path + ": " + err) }
     }
     printl("[BPStudio] RC17 banks=" + bp.banks.len() + " precached=" + loaded+" roster="+bp.roster.len())
 }

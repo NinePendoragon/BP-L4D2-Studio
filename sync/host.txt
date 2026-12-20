@@ -1,4 +1,4 @@
-BP Sync · 工坊 1.0.0 ｜ Linux 服主部署
+BP Sync · 工坊 1.0.1 ｜ Linux 服主部署
 连接资料只在本机和可信玩家之间传递。BP 含签名私钥，不能发送给玩家或放进网站。只分享有权分发的资源。HTTP 传输不保密。
 
 先确认环境
@@ -7,9 +7,9 @@ BP Sync · 工坊 1.0.0 ｜ Linux 服主部署
 游戏服根目录下应有两个并列文件夹 BP/ 和 left4dead2/。若已经有 BP/bp_reload 和 BP/private.pem，请按 A 更新。新服按 B 安装。两条路线只选一条。
 
 A　更新已有专服
-仅升级桌面工坊无需更新专服。工坊 1.0.0 沿用 RC38 选角插件。需要更新游戏资源时按以下步骤操作。
+仅升级桌面工坊无需更新专服。使用新选角功能需同步更新选角插件和服务端 VPK。需要更新游戏资源时按以下步骤操作。
 1. 用新版工坊重导全部角色，沿用原编号和动作语音开关。旧 VPK 直接重新打包不会修改身高或膝盖。通知玩家退出游戏，停止游戏专服和同步服务。备份完整的 BP、left4dead2/addons 和原服玩家资料到非公开位置。
-2. 保留原服 BP/private.pem、public.txt 和 config.json，确认 voice 与新分发选项一致。保留 manifest、blobs 和 previous。不要用新 BP 直接覆盖整个旧目录。
+2. 保留原服 BP/private.pem、public.txt 和 config.json，确认 voice 与新分发选项一致。启用精简火瓶语音时在原 config.json 中设置 "compact_fire": true，保留完整语音时填 false 或省略此项。保留原端口。保留 manifest、blobs 和 previous。不要用新 BP 直接覆盖整个旧目录。
 3. 从本次输出的 BP 里取 models、fastdl、src、voice 整个目录替换对应旧目录，不保留旧编号。更新 bp_reload、serve.sh 和 rollback.sh。保留自己的服务配置。
 4. 同时更新 BP/BP-Hands.data。新包无此文件就把旧文件移出 BP 备份。无需上传单独的手模或本机合成的 bp-sync.vpk。
 5. 在 Linux 游戏服根目录执行
@@ -28,7 +28,7 @@ C　启动与验收
    sm exts list
    sm plugins info bp_fastdl.smx
    bp_fastdl_status
-   检查依赖已加载、BP Studio View 版本为 1.0.0-rc.38、roles 为本服角色数、source=BP Sync、default=stock。bp_reload 已把 fastdl/bp_view.smx 安装为 addons/sourcemod/plugins/bp_fastdl.smx，不要手动再装一份。
+   检查依赖已加载、BP Studio View 版本为 1.0.1、roles 为本服角色数、source=BP Sync、default=stock。bp_reload 已把 fastdl/bp_view.smx 安装为 addons/sourcemod/plugins/bp_fastdl.smx，不要手动再装一份。
 3. 玩家退出游戏。若手动替换过 addons/bp-sync.vpk，先移到游戏目录外，停用其他手模。运行 BP-Sync.exe，点「同步并进入游戏」。聊天发 !bpsync on，再发 !bp 看名单。有 02 号时发 !bp 2，连开几枪并请已开启 BP 的队友查看倒地、阵亡和复活后的外观。未开启的队友应看到原版。
 4. 命令无响应时核对插件错误日志，玩家可在游戏控制台输入 sm_bpstudio。助手无法连接先检查同步服务与防火墙。验签失败请检查原服公钥和玩家资料，勿发送私钥。
 

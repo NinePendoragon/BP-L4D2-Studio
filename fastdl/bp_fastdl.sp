@@ -9,7 +9,7 @@ public Plugin myinfo = {
 #if defined BP_VIEW
     name = "BP Studio View", author = "BP L4D2 Studio",
     description = "BP per-player roster and optional models",
-    version = "1.0.0-rc.38", url = ""
+    version = "1.0.1", url = ""
 #else
     name = "BP Studio FastDL", author = "BP L4D2 Studio",
     description = "Registers versioned BP survivor assets at map start",

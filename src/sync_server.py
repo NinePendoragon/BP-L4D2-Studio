@@ -74,12 +74,12 @@ def vpk(path,files):
     return head
 
 
-def build(root,temp,voice):
+def build(root,temp,voice,*,compact_fire=False):
     packs=sorted(p for p in (root/'models').iterdir() if p.suffix.lower()=='.vpk')
     if not 1<=len(packs)<=32 or any(p.is_symlink() or not p.is_file() for p in packs):
         raise ValueError('models 目录需有 1–32 个独立角色 VPK 文件')
     folder=temp/'assets'
-    roles=fastdl.stage(packs,folder,voice)
+    roles=fastdl.stage(packs,folder,voice,compact_fire=compact_fire)
     server=temp/'build'
     sm=server/'addons/sourcemod'
     delivery.prepare_view(folder,sm,roles,'sync','BP Sync - 请退出游戏，从 BP-Sync.exe 同步后进入。')
@@ -194,7 +194,8 @@ def update(root,game,rollback=False):
                 raise ValueError('没有可恢复的上一版')
             stage=Path(shutil.copytree(root/'previous',temp/'build'))
         else:
-            stage=build(root,temp,json.loads((root/'config.json').read_text())['voice'])
+            config=json.loads((root/'config.json').read_text())
+            stage=build(root,temp,config['voice'],compact_fire=config.get('compact_fire',False))
         switch(root,game,stage)
         keep=active(root/'manifest')|active(root/'previous/manifest')
         for p in (root/'blobs').iterdir():

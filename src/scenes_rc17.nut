@@ -10,6 +10,7 @@ bp.available <- 0
 bp.quietUntil <- 0.0
 bp.resetScenes <- function() {
     actors.clear()
+    if ("playing" in this) playing.clear()
     replies.clear()
     events.clear()
     bosses.clear()
@@ -52,7 +53,7 @@ bp.mark <- function(p,duration) {
     if (s.busy>quietUntil) quietUntil=s.busy
 }
 bp.say <- function(p,key,ambient=false) {
-    if (!idleActive || won || !voiced(p) || !free(p)) return false
+    if (!idleActive || won || !voiced(p) || !free(p) || !voiceReady(p)) return false
     local s=state(p)
     local now=Time()
     if (ambient && (now<quietUntil || now<s.ambient || now<s.hit ||

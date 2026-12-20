@@ -26,7 +26,7 @@ from source import ROLES, prepare, write_mesh, fit, humanoid, body_frame, expose
 from audio import DEFAULT_GAIN_DB, build_voice, voice_code, reaction
 from stock import read_files, single_entries
 
-VERSION='1.0.0'
+VERSION='1.0.1'
 ROOT=Path(__file__).resolve().parents[1]
 GAME=Path(os.environ['L4D2_ROOT'])
 BIN=GAME/'bin'

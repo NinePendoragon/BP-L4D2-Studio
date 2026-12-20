@@ -6,13 +6,15 @@
 
 **从存档直接制作专服包**　勾选多个角色后点「生成专服分发包…」，核对编号和骨架，选好分发方式并填写地址。工坊会完成逐人导出和合并，无需再选 VPK。[查看操作说明](TRIAL.md#从多份存档直接生成专服包)
 
-**1.0.0 稳定版**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0/BP-L4D2-Studio-1.0.0.zip) · [重复导出加速](TRIAL.md#加快重复导出) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
+**1.0.1 稳定版**　[下载工坊](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.1/BP-L4D2-Studio-1.0.1.zip) · [重复导出加速](TRIAL.md#加快重复导出) · [升级步骤](TRIAL.md#升级工坊) · [手臂、头像和动作组件](TRIAL.md#独立角色手臂试用)
 
 **Linux 服主**　[更新已有 BP Sync 服](TRIAL.md#更新已有专服) · [新服首次部署](TRIAL.md#服主第一次开通) · [上线检查与回退](TRIAL.md#上线检查与回退)
 
+**联机更新**　同一服务器进程内，已验证账号在相同角色名单下换图或重连可恢复选角。跳跃时保留模型。持枪姿势异常可发 `!bprefresh`，发 `!bpstatus` 查看状态，发 `!bpvoice off` 关闭自己听到的 BP 语音。语音卡顿仍在排查。
+
 **重复生成更快了。** 左侧默认勾选「复用已生成的内容」。首次制作后，工坊会分别保存模型、预览、动作、语音和成品。只改一个角色时，其他角色可以复用已校验的文件。取消勾选即可强制重做。
 
-**已有服务器**　仅升级工坊即可使用导出缓存。已部署 RC38 的服主无需重新安装选角插件或重发玩家包。使用更早版本且希望修补膝盖接缝、调整身高或更新阵亡外观时，请按[专服升级说明](TRIAL.md#更新已有专服)重新制作角色并部署。
+**已有服务器**　仅升级工坊即可使用导出缓存。若要使用 1.0.1 的换图记忆、语音开关和模型刷新，需要配套更新服务端选角插件和 VPK。使用更早版本且希望修补膝盖接缝、调整身高或更新阵亡外观时，请按[专服升级说明](TRIAL.md#更新已有专服)重新制作角色并部署。
 
 **第一人称**　独立角色可用轻量手臂。要让八名幸存者共用裸手，需自行提供[配套裸手包](TRIAL.md#全员共用裸手)并重新生成分发包。公开下载只含工具。声音卡顿仍需在实际联机环境中复测。
 
@@ -26,8 +28,8 @@
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
-| 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [在 1.0.0 工坊添加存档](TRIAL.md#打开工坊) |
-| 已有完整的 `.blend`，想自己制作 MOD | [下载 1.0.0 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.0/BP-L4D2-Studio-1.0.0.zip) → [打开工坊](TRIAL.md#打开工坊) |
+| 从《蓝色协议》存档制作角色 | [下载导出器](https://github.com/NinePendoragon/BP-Character-Studio/releases) → [在 1.0.1 工坊添加存档](TRIAL.md#打开工坊) |
+| 已有完整的 `.blend`，想自己制作 MOD | [下载 1.0.1 工坊 ZIP](https://github.com/NinePendoragon/BP-L4D2-Studio/releases/download/v1.0.1/BP-L4D2-Studio-1.0.1.zip) → [打开工坊](TRIAL.md#打开工坊) |
 | 给本地房间或云服装独立角色 | [房主、玩家和服主各装什么](TRIAL.md#安装独立角色) |
 | 让所有佐伊自动换成一个外观，连手臂和头像一起换 | [原版替换](TRIAL.md#原版替换) |
 | 升级旧版、加语音或排查问题 | [升级工坊](TRIAL.md#升级工坊) · [加语音](TRIAL.md#可选语音) · [按现象排查](TRIAL.md#按现象排查) |

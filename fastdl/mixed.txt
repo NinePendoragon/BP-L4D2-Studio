@@ -7,7 +7,8 @@
 3. 停服并备份原配置。移走旧版 BP 独立 VPK 和脚本包，把 server/left4dead2 里的内容合并到游戏专服的 left4dead2。分发插件仍叫 bp_fastdl.smx，必须用本次的版本替换。不要同时装两套。不要覆盖整个 addons 目录。
 {config}
 4. 重启专服并开图。控制台输入 sm exts list，确认 SafeProxy 已加载。再输入 bp_fastdl_status，应看到 [BP View] roles={count} source={source} default=stock。找不到命令时检查 SourceMod 报错和依赖。不要给未装资源的玩家切换成全房间统一换模。
-5. 玩家默认看原版。发 !bpsync 选择显示，确认已有当前资源后才开启。!bp 查看名单，!bp 0 恢复自己的外观。!bpsync off 关闭观看和个人选角，已下载的文件仍保留。换图或重连后可能需要重新开启。
+5. 玩家默认看原版。发 !bpsync 选择显示，确认已有当前资源后才开启。!bp 查看名单，!bp 0 恢复自己的外观。!bpsync off 关闭观看和个人选角，已下载的文件仍保留。已验证的 Steam 账号在同一服、同一角色名单下换图或重连，会自动恢复选择和个人语音偏好。重启服务器、重载插件或更换名单后需重新开启。
+6. 发 !bpvoice off 只让自己听原版人声，!bpvoice on 恢复 BP 语音。发 !bpstatus 查看偏好。看到持枪姿势异常时，由看到问题的玩家发 !bprefresh，短暂恢复原版后再显示 BP。移除本地 BP 包前先发 !bpsync off。
 
 {roles}
 

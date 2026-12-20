@@ -138,7 +138,14 @@ def put(folder,key,data):
     path.write_bytes(data)
 
 
-def stage(packs,addon,voice=True,notify=print):
+def compact_fire_pool(groups):
+    """Keep a single take in each existing fire group without changing other banks."""
+    if not groups.get('fire'):
+        return groups
+    return dict(groups,fire=[row[:1] for row in groups['fire'] if row])
+
+
+def stage(packs,addon,voice=True,notify=print,*,compact_fire=False):
     # Retain only the voice configuration between packs, not the models or WAV data.
     roster={}
     for file in packs:
@@ -161,7 +168,8 @@ def stage(packs,addon,voice=True,notify=print):
     names=[]
     audio=set()
     for slot,(title,asset,file,variants,groups) in sorted(roster.items()):
-        selected=trim(groups,limit)
+        # Reduce before budgeting so small rosters keep all non-fire actions.
+        selected=trim(compact_fire_pool(groups) if compact_fire else groups,limit)
         targets={p.as_posix() for p in actions.allowed_actions(slot,selected)}
         replacements={}
         if targets:
@@ -189,10 +197,11 @@ def stage(packs,addon,voice=True,notify=print):
     return names
 
 
-def publish(packs,url,voice=True,notify=print,output=None,*,mode="global",cloud=False):
+def publish(packs,url,voice=True,notify=print,output=None,*,mode="global",cloud=False,compact_fire=False):
+    compact_fire=bool(voice and compact_fire)
     if mode=='sync':
         import sync_kit
-        return sync_kit.create(packs,url,voice,notify,output or ROOT/'output')
+        return sync_kit.create(packs,url,voice,notify,output or ROOT/'output',compact_fire=compact_fire)
     import build
     if mode not in ('global','preload','manual'):
         raise ValueError('不支持的分发模式')
@@ -211,7 +220,7 @@ def publish(packs,url,voice=True,notify=print,output=None,*,mode="global",cloud=
         server=result/'server/left4dead2'
         sm=server/'addons/sourcemod'
         web=result/'web'
-        roster=stage(packs,addon,voice,notify)
+        roster=stage(packs,addon,voice,notify,compact_fire=compact_fire)
         assets=sorted(k for k in addon.rglob('*') if k.is_file() and
                       k.relative_to(addon).parts[0] in ('models','materials','sound') and k.suffix!='.cache')
         records={}
@@ -252,6 +261,7 @@ def publish(packs,url,voice=True,notify=print,output=None,*,mode="global",cloud=
         summary=dict(version=build.VERSION,url=url,roles=roster,files=records,bytes=size,
                      compressed=sum(v['bz2'] for v in records.values()))
         summary['mode']=mode
+        summary['compact_fire']=compact_fire
         if client:
             summary['client']=client
         if mode!='global':
@@ -281,6 +291,7 @@ if __name__=='__main__':
     address.add_argument('--url')
     address.add_argument('--cloud',help='Linux 同机下载 IPv4[:端口]')
     parser.add_argument('--mode',choices=('global','manual','preload','sync'),default='global')
+    parser.add_argument('--compact-fire',action='store_true',help='火瓶语音每组只保留第一条')
     parser.add_argument('--no-audio',action='store_true')
     parser.add_argument('--check-address',action='store_true')
     parser.add_argument('packs',type=Path,nargs='*')
@@ -298,7 +309,7 @@ if __name__=='__main__':
             sys.exit(0)
         if not args.packs:
             parser.error('请选择角色包')
-        print('OK '+str(publish(args.packs,args.cloud or args.url,not args.no_audio,mode=args.mode,cloud=args.cloud is not None)))
+        print('OK '+str(publish(args.packs,args.cloud or args.url,not args.no_audio,mode=args.mode,cloud=args.cloud is not None,compact_fire=args.compact_fire)))
     except Exception as exc:
         print('分发包生成失败：'+str(exc),file=sys.stderr)
         sys.exit(1)

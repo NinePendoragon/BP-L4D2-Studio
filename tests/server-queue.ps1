@@ -33,6 +33,13 @@ try {
     Show-FastDL -OnReady {
         if ($PackList.Items.Count -or $AddPacks.Visibility -ne 'Visible') {throw 'Manual VPK picker'}
     }
+    Show-FastDL -Plan $plan -OnReady {
+        if ($CompactFire.IsChecked) {throw 'Compact fire must be opt-in'}
+        $WebRoot.Text='203.0.113.10'
+        $CompactFire.IsChecked=$true
+        $ExportDelivery.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        if ($Plan.Command -notmatch '--compact-fire') {throw $DeliveryStatus.Text}
+    }
     $CharacterNumber.SelectedIndex=1
     Start-StudioBuild -Server
     if ($Status.Text -notmatch '重复' -or $timer.IsEnabled) {throw $Status.Text}
@@ -44,7 +51,7 @@ try {
             $WebRoot.Text='203.0.113.10'
             $SendSounds.IsChecked=$false
             $ExportDelivery.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
-            if ($Plan.Command -notmatch '--no-audio') {throw $DeliveryStatus.Text}
+            if ($Plan.Command -notmatch '--no-audio' -or $Plan.Command -match '--compact-fire') {throw $DeliveryStatus.Text}
         }
     }
     [IO.File]::WriteAllText($one,'{}')

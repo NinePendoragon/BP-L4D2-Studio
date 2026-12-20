@@ -100,6 +100,7 @@ def prepare_view(addon,sm,roster,mode,link):
     if not cut or '.SetModel(' in common:
         raise ValueError('无法分离原版换模脚本，请检查工坊版本')
     script.write_bytes(common.encode('utf8')+(HERE/'view.nut').read_bytes())
+    stage_voice_timing(addon)
     stage_jaws(addon,roster)
     rigs=[f"{r['number']}\t{r['model']}\t{j}\t{tag}\n" for r in roster for j,tag in enumerate(r.get('rigs',[]))]
     rows=[mode,link]+[f"{r['number']}\t{r['model']}\t{r['name']}" for r in roster]
@@ -185,6 +186,30 @@ def jaw_index(path):
     return -1
 
 
+def stage_voice_timing(addon):
+    """Use the PCM frame count for all mixed rooms, even without face animation."""
+    import wave
+    scripts=addon/'scripts/vscripts/bpstudio'
+    table=['bp.voiceTimes <- {']
+    for p in sorted((addon/'sound/bpstudio/fastdl').glob('*.wav')):
+        if not re.fullmatch('[a-z0-9_]+[.]wav',p.name):
+            continue
+        with wave.open(str(p),'rb') as w:
+            if w.getframerate()!=44100 or not w.getnframes():
+                raise ValueError('动作音频采样率或时长异常 '+p.name)
+            table.append(f'    ["bpstudio/fastdl/{p.name}"]={w.getnframes()},')
+    table.append('}')
+    with (scripts/'roster_rc17.nut').open('ab') as f:
+        f.write(('\n'+'\n'.join(table)+'\n').encode('ascii'))
+    hook_voice_calls(scripts)
+
+
+def hook_voice_calls(scripts):
+    for name in ('audio_rc17.nut','scenes_rc17.nut'):
+        path=scripts/name
+        path.write_bytes(path.read_bytes().replace(b'EmitSoundOn(',b'::BPStudioAudioRC17.emitVoice('))
+
+
 def stage_jaws(addon,roster):
     models={}
     for r in roster:
@@ -209,6 +234,4 @@ def stage_jaws(addon,roster):
     table+='bp.envelopes <- {\n'+''.join(f'    ["{k}"]="{v}",\n' for k,v in sounds.items())+'}\n'
     with (scripts/'roster_rc17.nut').open('ab') as f:
         f.write(('\n'+table).encode('ascii'))
-    for name in ('audio_rc17.nut','scenes_rc17.nut'):
-        path=scripts/name
-        path.write_bytes(path.read_bytes().replace(b'EmitSoundOn(',b'::BPStudioAudioRC17.emitVoice('))
+    hook_voice_calls(scripts)

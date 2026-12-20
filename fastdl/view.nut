@@ -8,6 +8,10 @@ bp.modelKey = function(actor) {
 }
 bp.viewRole <- function(actor,n) {
     if (actor==null || !actor.IsValid()) return
+    // Incap/revive and spawn refresh the same projection multiple times.
+    // An unchanged voice bank must retain cooldowns and pending replies.
+    if (n in roster && actor in viewModels && viewModels[actor]==roster[n].path) return
+    if (!(n in roster) && !(actor in viewModels)) return
     if (actor in jaws) stopJaw(actor)
     if (n in roster) viewModels[actor] <- roster[n].path
     else if (actor in viewModels) delete viewModels[actor]
@@ -18,6 +22,9 @@ bp.viewRole <- function(actor,n) {
 bp.modelTick <- function() {
     local stale=[]
     foreach (p,path in viewModels) if (!p.IsValid()) stale.append(p)
+    local finished=[]
+    foreach (p,until in playing) if (!p.IsValid() || Time()>=until) finished.append(p)
+    foreach (p in finished) delete playing[p]
     foreach (p in stale) {
         if (p in jaws) delete jaws[p]
         delete viewModels[p]
@@ -53,10 +60,19 @@ bp.stepJaw <- function(p) {
     NetProps.SetPropFloatArray(p,"m_flexWeight",a.last,a.index)
     DoEntFire("!self","RunScriptCode","::BPStudioAudioRC17.stepJaw(self)",0.05,p,p)
 }
+// Keep this clock independent from actor state and jaw animation. Reject
+// overlapping requests immediately instead of enqueuing late speech.
+bp.playing <- {}
+bp.voiceReady = function(p) {
+    return !(p in playing) || Time()>=playing[p]
+}
 bp.emitVoice <- function(sound,p) {
+    if (!voiceReady(p)) return
+    local duration=(sound in voiceTimes) ? voiceTimes[sound]/44100.0 : 3.0
+    playing[p] <- Time()+duration+0.06
     EmitSoundOn(sound,p)
     try {
-        if (!(sound in envelopes) || !alive(p) || !(p in viewModels)) return
+        if (!("envelopes" in this) || !(sound in envelopes) || !alive(p) || !(p in viewModels)) return
         local model=viewModels[p]
         if (!(model in jawSlots)) return
         local slot=NetProps.GetPropInt(p,"m_survivorCharacter")

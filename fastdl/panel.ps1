@@ -54,10 +54,13 @@
             $SameHost.IsChecked=$script:lastDelivery.SameHost
             $WebRoot.Text=$script:lastDelivery.Address
             $SendSounds.IsChecked=$script:lastDelivery.Audio
+            $CompactFire.IsChecked=[bool]$script:lastDelivery.CompactFire
         }
     }
     function Set-DeliveryBusy([bool]$busy) {
         foreach ($control in $AddPacks,$RemovePacks,$SendSounds,$WebRoot,$DeliveryMode,$SameHost,$ExportDelivery) { $control.IsEnabled=!$busy }
+        $CompactFire.IsHitTestVisible=!$busy
+        $CompactFire.Focusable=!$busy
         $DeliveryProgress.IsIndeterminate=$busy
         $RevealDelivery.IsEnabled=(!$busy -and [bool]$jobState.dir)
     }
@@ -133,6 +136,7 @@
             $p.FileName=Get-StudioPython $env:BP_BLENDER
             $p.Arguments='-B "'+$root+'\src\fastdl.py" --mode '+$mode+' '+$addressFlag+' "'+$url+'"'
             if (!$SendSounds.IsChecked) { $p.Arguments+=' --no-audio' }
+            elseif ($CompactFire.IsChecked) { $p.Arguments+=' --compact-fire' }
             if ($Plan) {
                 # Validate with the same address parser as the publisher before running Blender.
                 $probe=New-StudioWorker ($p.Arguments+' --check-address')
@@ -144,7 +148,7 @@
                 } finally { $probe.Dispose() }
                 $Plan.Command=$p.Arguments
                 $Plan.Audio=$SendSounds.IsChecked
-                $script:lastDelivery=@{Mode=$DeliveryMode.SelectedIndex; SameHost=$SameHost.IsChecked; Address=$url; Audio=$Plan.Audio}
+                $script:lastDelivery=@{Mode=$DeliveryMode.SelectedIndex; SameHost=$SameHost.IsChecked; Address=$url; Audio=$Plan.Audio; CompactFire=$CompactFire.IsChecked}
                 $dialog.Close()
                 return
             }

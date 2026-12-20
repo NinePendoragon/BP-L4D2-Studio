@@ -13,8 +13,11 @@
 ConVar rollSpeed, rollAngle;
 bool handSlot[33], signalled[MAXPLAYERS+1], handsDisabled[MAXPLAYERS+1];
 char assetName[33][32];
-int handCount, rigCount, voiceDrops, jumpCount;
-bool jumping[MAXPLAYERS+1];
+int handCount, rigCount, voiceDrops, restored, voiceEvents, voiceMuted, gunEvents;
+bool muteVoice[MAXPLAYERS+1], preferenceReady[MAXPLAYERS+1], edited[MAXPLAYERS+1];
+float refreshUntil[MAXPLAYERS+1], refreshAgain[MAXPLAYERS+1];
+StringMap preferences;
+char rosterKey[1152];
 int rigModel[33][8], panelIndex[33], panelCount;
 static const char survivorSlots[][] = {"teenangst","namvet","biker","manager","producer","mechanic","gambler","coach"};
 bool preload;
@@ -30,7 +33,7 @@ int sent[MAXPLAYERS+1][MAXPLAYERS+1];
 
 // SourceMod normally dispatches chat triggers synchronously after say.
 // Keep a one-frame fallback for servers with custom triggers or command filters.
-enum BPRequest { NoRequest, RosterRequest, SyncRequest, HandsRequest }
+enum BPRequest { NoRequest, RosterRequest, SyncRequest, HandsRequest, VoiceRequest, RefreshRequest, StatusRequest }
 BPRequest pending[MAXPLAYERS+1];
 char pendingArg[MAXPLAYERS+1][128];
 int chatSeen, clientCommands, directCalls, fallbackCalls, listCalls;
@@ -237,7 +240,6 @@ void MirrorIdle(int bot, int owner) {
     idleSerial[bot]=serial;
     chosen[bot]=role;
     opted[bot]=(role!=0);
-    jumping[bot]=false;
     if (role) idleTransfers++;
     UpdateActor(bot);
 }
@@ -263,6 +265,9 @@ public void Replaced(Event event,const char[] name,bool dontBroadcast) {
 
 public Action MaintainView(Handle timer) {
     if (!tracking) return Plugin_Stop;
+    for (int i=1; i<=MaxClients; i++) {
+        if (!preferenceReady[i] && IsClientInGame(i) && !IsFakeClient(i)) RestorePreference(i);
+    }
     for (int i=1; i<=MaxClients; i++) {
         if (!IsClientInGame(i) || !IsFakeClient(i) || GetClientTeam(i)!=2) continue;
         if (HasEntProp(i,Prop_Send,"m_humanSpectatorUserID")) {
@@ -305,7 +310,61 @@ public void BodyState(Event event,const char[] name,bool dontBroadcast) {
     ScheduleRefresh(event.GetInt(StrEqual(name,"revive_success") ? "subject" : "userid"));
 }
 
+// Preferences live in this server process only. No client slot, nickname or
+// model index survives as a player identity. Never cache bots or pending IDs.
+bool AccountKey(int client, char[] key, int size) {
+    if (!IsClientInGame(client) || IsFakeClient(client) || !IsClientAuthorized(client)) return false;
+    int account=GetSteamAccountID(client,true);
+    if (!account) return false;
+    IntToString(account,key,size);
+    return true;
+}
+
+void SavePreference(int client) {
+    edited[client]=true;
+    char key[16];
+    if (!tracking || !AccountKey(client,key,sizeof(key))) return;
+    int value=(opted[client] ? 64+chosen[client] : 0)
+        | (muteVoice[client] ? 128 : 0) | (handsDisabled[client] ? 256 : 0);
+    if (value) preferences.SetValue(key,value);
+    else preferences.Remove(key);
+    preferenceReady[client]=true;
+}
+
+void RestorePreference(int client) {
+    if (!tracking || preferenceReady[client]) return;
+    char key[16];
+    if (!AccountKey(client,key,sizeof(key))) return;
+    // An explicit command during authentication wins over an older setting.
+    if (edited[client]) {
+        SavePreference(client);
+        return;
+    }
+    preferenceReady[client]=true;
+    int value;
+    if (!preferences.GetValue(key,value)) return;
+    int n=value & 63;
+    if (n>32 || (n && !models[n])) return;
+    muteVoice[client]=(value & 128)!=0;
+    handsDisabled[client]=(value & 256)!=0;
+    if (!(value & 64)) return;
+    opted[client]=true;
+    chosen[client]=n;
+    restored++;
+    for (int i=1; i<=MaxClients; i++) UpdatePair(i,client);
+    HandSignal(client);
+    if (n) ScheduleRefresh(GetClientUserId(client));
+}
+
+public void OnClientPostAdminCheck(int client) {
+    RestorePreference(client);
+}
+
 void StartView() {
+    preferences=new StringMap();
+    RegConsoleCmd("sm_bpvoice", VoiceSettings, "BP voice on/off for this listener");
+    RegConsoleCmd("sm_bprefresh", RefreshSettings, "Refresh the BP models you see");
+    RegConsoleCmd("sm_bpstatus", DisplayStatus, "Your BP view and voice settings");
     RegConsoleCmd("sm_bpsync", Sync, "Choose original or BP models on this client");
     RegConsoleCmd("sm_bp", SelectBP, "Select your BP model");
     RegConsoleCmd("sm_bpstudio", SelectBP, "Open BP roster (alternate command)");
@@ -325,7 +384,6 @@ void StartView() {
     HookEventEx("revive_success", BodyState);
     HookEventEx("player_death", RememberDeath, EventHookMode_Pre);
     HookEventEx("player_death", BodyState);
-    HookEventEx("player_jump", Jumped, EventHookMode_Post);
 }
 
 // A server console can offer the menu without forcing anyone to opt in.
@@ -359,9 +417,10 @@ void ReportCommands() {
         if (idleSerial[i]) idle++;
     }
     PrintToServer("[BP View] legs=%d binds=%d idle=%d transfers=%d refresh=%d",bodies,legsApplied,idle,idleTransfers,stateRepairs);
-    PrintToServer("[BP View] rigs=%d portraits=%d filtered=%d jumps=%d", rigCount, panelCount, voiceDrops, jumpCount);
+    PrintToServer("[BP View] rigs=%d portraits=%d filtered=%d restored=%d",rigCount,panelCount,voiceDrops,restored);
+    PrintToServer("[BP Audio] bp_events=%d muted_recipients=%d gun_events=%d",voiceEvents,voiceMuted,gunEvents);
     PrintToServer("[BP Hands] slots=%d channel=%s", handCount, CanSignal() ? "ready" : "unavailable");
-    PrintToServer("[BP View] RC38 map=%s humans=%d sm_bp=%d sm_bpsync=%d", map, humans,
+    PrintToServer("[BP View] 1.0.1 map=%s humans=%d sm_bp=%d sm_bpsync=%d", map, humans,
         CommandExists("sm_bp"), CommandExists("sm_bpsync"));
     PrintToServer("[BP View] say=%d clientcmd=%d command=%d fallback=%d lists=%d",
         chatSeen, clientCommands, directCalls, fallbackCalls, listCalls);
@@ -370,7 +429,10 @@ void ReportCommands() {
 void LoadView() {
     chatSeen = clientCommands = directCalls = fallbackCalls = listCalls = 0;
     roleCount = 0;
-    for (int n = 1; n <= 32; n++) models[n] = 0;
+    for (int n = 1; n <= 32; n++) {
+        models[n] = 0;
+        assetName[n][0]=0;
+    }
     for (int i = 1; i <= MaxClients; i++) ResetSlot(i);
     char line[256];
     BuildPath(Path_SM, line, sizeof(line), "configs/bp_view.txt");
@@ -402,7 +464,18 @@ void LoadView() {
     if (!roleCount) SetFailState("Empty BP roster");
     LoadHands();
     LoadRigs();
+    // Content-addressed model names, in slot order, not map-local indices.
+    char signature[sizeof(rosterKey)];
+    for (int n=1; n<=32; n++) {
+        StrCat(signature,sizeof(signature),assetName[n]);
+        StrCat(signature,sizeof(signature),"|");
+    }
+    if (!StrEqual(signature,rosterKey)) {
+        preferences.Clear();
+        strcopy(rosterKey,sizeof(rosterKey),signature);
+    }
     StartTracking();
+    for (int i=1;i<=MaxClients;i++) RestorePreference(i);
 }
 
 int ActorSlot(int actor) {
@@ -416,7 +489,7 @@ int ActorSlot(int actor) {
 }
 
 void LoadRigs() {
-    rigCount = voiceDrops = jumpCount = 0;
+    rigCount = voiceDrops = restored = voiceEvents = voiceMuted = gunEvents = 0;
     for (int n=1; n<=32; n++)
         for (int j; j<8; j++) rigModel[n][j]=0;
     char path[PLATFORM_MAX_PATH], line[160], field[4][32];
@@ -553,12 +626,13 @@ public Action HandSettings(int client, int args) {
 void ShowHands(int client, const char[] arg) {
     if (StrEqual(arg, "off", false)) handsDisabled[client] = true;
     else if (StrEqual(arg, "on", false)) handsDisabled[client] = false;
+    if (StrEqual(arg,"off",false) || StrEqual(arg,"on",false)) SavePreference(client);
     HandSignal(client);
     if (!handSlot[chosen[client]] && panelIndex[chosen[client]]) {
         PrintToChat(client, "[BP] 全员共用裸手，开关不改变固定手模。");
         return;
     }
-    PrintToChat(client, "[BP] 编号 %d | 手臂 %s | RC38", chosen[client],
+    PrintToChat(client, "[BP] 编号 %d | 手臂 %s | 1.0.1", chosen[client],
         signalled[client] && handSlot[chosen[client]] && !handsDisabled[client] ? "已发切换信号" : "原版");
 }
 
@@ -566,7 +640,8 @@ void ResetSlot(int i) {
     deathModel[i]=0;
     for (int row=1; row<=MaxClients; row++) corpseSent[row][i]=false;
     legsRef[i]=legsModel[i]=idleSerial[i]=idleMiss[i]=0;
-    jumping[i] = false;
+    muteVoice[i]=preferenceReady[i]=edited[i]=false;
+    refreshUntil[i]=refreshAgain[i]=0.0;
     signalled[i] = false;
     handsDisabled[i] = false;
     pending[i] = NoRequest;
@@ -581,6 +656,7 @@ void ResetSlot(int i) {
 
 public void OnClientPutInServer(int client) {
     ResetSlot(client);
+    RestorePreference(client);
     if (!IsFakeClient(client))
         CreateTimer(7.0, Welcome, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -597,11 +673,15 @@ public Action Welcome(Handle timer, int uid) {
 void UpdatePair(int actor, int viewer, int knownSlot=-2) {
     if (!IsClientInGame(viewer) || IsFakeClient(viewer) || !IsClientInGame(actor)) return;
     int next = (opted[viewer] && opted[actor] && GetClientTeam(actor) == 2) ? models[chosen[actor]] : 0;
-    // During a jump use the server animation on this player's own camera only.
-    if (actor==viewer && jumping[actor]) next=0;
+    // Do not swap the local survivor on jump. A viewer may request a
+    // short stock interval to let the client rebuild stale weapon bindings.
+    if (refreshUntil[viewer]>GetGameTime()) next=0;
     if (next && rigCount) {
         int j=knownSlot==-2 ? ActorSlot(actor) : knownSlot;
-        if (j>=0 && rigModel[chosen[actor]][j]>0) next=rigModel[chosen[actor]][j];
+        // During spawn the original slot may not yet be available. Never
+        // attach a different survivor's default animation rig in that interval.
+        if (j<0) next=0;
+        else if (rigModel[chosen[actor]][j]>0) next=rigModel[chosen[actor]][j];
     }
     int previous = sent[actor][viewer];
     if (!next && !previous) return;
@@ -636,7 +716,7 @@ void UpdateActor(int actor) {
     SyncBodies(false);
     // Only engine-assigned entities and validated numeric roster slots reach VScript.
     char signal[144];
-    Format(signal, sizeof(signal), "if (\"BPStudioAudioRC17\" in getroottable()) ::BPStudioAudioRC17.viewRole(self,%d)", chosen[actor]);
+    Format(signal, sizeof(signal), "if (\"BPStudioAudioRC17\" in getroottable()) ::BPStudioAudioRC17.viewRole(self,%d)", GetClientTeam(actor)==2 ? chosen[actor] : 0);
     SetVariantString(signal);
     AcceptEntityInput(actor, "RunScriptCode");
 }
@@ -659,34 +739,15 @@ public void TeamChanged(Event event, const char[] name, bool dontBroadcast) {
     if (team==3 || (IsFakeClient(client) && team!=2)) {
         ReleaseIdle(client);
         if (IsFakeClient(client)) MirrorIdle(client,0);
-        if (chosen[client]) {
+        // A temporary team transition is not a user opt-out. The model and
+        // voice projection are gated to survivors, even with a saved choice.
+        if (IsFakeClient(client) && chosen[client]) {
             chosen[client]=0;
             UpdateActor(client);
         }
     }
     // Team 1 is also used for idle. Keep the human's preference while spectating.
     ScheduleRefresh(event.GetInt("userid"));
-}
-
-public void Jumped(Event event, const char[] name, bool dontBroadcast) {
-    int actor=GetClientOfUserId(event.GetInt("userid"));
-    if (!actor || jumping[actor] || !chosen[actor] || !sent[actor][actor] || !IsClientInGame(actor)) return;
-    jumping[actor]=true;
-    jumpCount++;
-    UpdatePair(actor,actor);
-    CreateTimer(0.08, CheckLanding, GetClientSerial(actor), TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
-}
-
-public Action CheckLanding(Handle timer, int serial) {
-    int actor=GetClientFromSerial(serial);
-    if (!actor || !jumping[actor] || !IsClientInGame(actor)) return Plugin_Stop;
-    if (chosen[actor] && IsPlayerAlive(actor) && GetClientTeam(actor)==2 &&
-        GetEntityMoveType(actor)==MOVETYPE_WALK && !(GetEntityFlags(actor)&FL_ONGROUND) &&
-        GetEntProp(actor,Prop_Send,"m_isIncapacitated")==0 &&
-        GetEntProp(actor,Prop_Send,"m_isHangingFromLedge")==0) return Plugin_Continue;
-    jumping[actor]=false;
-    UpdatePair(actor,actor);
-    return Plugin_Stop;
 }
 
 public void Spawned(Event event, const char[] name, bool dontBroadcast) {
@@ -696,12 +757,8 @@ public void Spawned(Event event, const char[] name, bool dontBroadcast) {
 public void Reapply(any uid) {
     int actor = GetClientOfUserId(uid);
     if (actor && IsClientInGame(actor) && chosen[actor]) {
-        jumping[actor]=false;
-        for (int viewer=1; viewer<=MaxClients; viewer++) {
-            if (!sent[actor][viewer] || !IsClientInGame(viewer)) continue;
-            SafeProxy_UnsetProp(actor,"m_nModelIndex",viewer);
-            sent[actor][viewer]=0;
-        }
+        // UpdatePair already repairs missing overrides. Preserve matching
+        // layers instead of removing and recreating them twice on each spawn.
         UpdateActor(actor);
         SyncBodies(true);
         stateRepairs++;
@@ -711,22 +768,33 @@ public void Reapply(any uid) {
 public Action ViewSound(int clients[MAXPLAYERS], int &count, char sample[PLATFORM_MAX_PATH],
     int &entity, int &channel, float &volume, int &level, int &pitch, int &flags,
     char entry[PLATFORM_MAX_PATH], int &seed) {
-    bool bp = StrContains(sample, "bpstudio/fastdl/", false) >= 0 ||
-              StrContains(entry, "bpstudio/fastdl/", false) >= 0;
+    bool bp = StrContains(sample,"bpstudio/fastdl/",false)>=0 ||
+              StrContains(entry,"bpstudio/fastdl/",false)>=0 ||
+              StrContains(sample,"bpstudio\\fastdl\\",false)>=0 ||
+              StrContains(entry,"bpstudio\\fastdl\\",false)>=0;
+    if (bp) voiceEvents++;
     if (!bp) {
-        if (entity<1 || entity>MaxClients || !chosen[entity] || !opted[entity]) return Plugin_Continue;
+        // Observe weapon events without modifying any recipient or parameter.
+        if (StrContains(sample,"gunfire/",false)>=0 || StrContains(sample,"gunfire\\",false)>=0) {
+            gunEvents++;
+            return Plugin_Continue;
+        }
+        if (entity<1 || entity>MaxClients || !chosen[entity] || !opted[entity]
+            || !IsClientInGame(entity) || GetClientTeam(entity)!=2) return Plugin_Continue;
         bool speech=StrContains(sample,"player/survivor/voice/",false)>=0 ||
                     StrContains(sample,"player\\survivor\\voice\\",false)>=0 ||
                     StrContains(entry,"player/survivor/voice/",false)>=0 ||
                     StrContains(entry,"player\\survivor\\voice\\",false)>=0 ||
                     StrContains(entry,"Player.SurvivorVoice",false)==0;
         if (!speech) return Plugin_Continue;
-        voiceDrops++;
     }
     int n = 0;
     for (int i = 0; i < count; i++) {
         int c = clients[i];
-        if (c > 0 && c <= MaxClients && opted[c]==bp) clients[n++] = c;
+        bool listens=c>0 && c<=MaxClients && opted[c] && !muteVoice[c];
+        if (listens==bp) clients[n++] = c;
+        else if (bp) voiceMuted++;
+        else voiceDrops++;
     }
     if (!n) return Plugin_Stop;
     if (n == count) return Plugin_Continue;
@@ -791,6 +859,7 @@ void ChooseView(int client, bool enabled) {
     }
     for (int i = 1; i <= MaxClients; i++) UpdatePair(i, client);
     if (panelCount) HandSignal(client);
+    SavePreference(client);
     if (enabled) {
         PrintToChat(client, "[BP] 已开启。看到 ERROR 请发 !bpsync off。");
         ShowList(client, 1);
@@ -820,6 +889,9 @@ BPRequest ParseChat(const char[] text, char[] arg, int size) {
         kind = SyncRequest;
     else if (StrEqual(verb, "!bphands", false) || StrEqual(verb, "/bphands", false) || StrEqual(verb, "！bphands", false))
         kind = HandsRequest;
+    else if (StrEqual(verb,"!bpvoice",false) || StrEqual(verb,"/bpvoice",false) || StrEqual(verb,"！bpvoice",false)) kind=VoiceRequest;
+    else if (StrEqual(verb,"!bprefresh",false) || StrEqual(verb,"/bprefresh",false) || StrEqual(verb,"！bprefresh",false)) kind=RefreshRequest;
+    else if (StrEqual(verb,"!bpstatus",false) || StrEqual(verb,"/bpstatus",false) || StrEqual(verb,"！bpstatus",false)) kind=StatusRequest;
     else return NoRequest;
     arg[0] = 0;
     if (start >= 0) {
@@ -858,6 +930,9 @@ public Action OnClientCommand(int client, int args) {
     if (StrEqual(cmd, "sm_bp", false) || StrEqual(cmd, "sm_bpstudio", false)) kind = RosterRequest;
     else if (StrEqual(cmd, "sm_bpsync", false)) kind = SyncRequest;
     else if (StrEqual(cmd, "sm_bphands", false)) kind = HandsRequest;
+    else if (StrEqual(cmd,"sm_bpvoice",false)) kind=VoiceRequest;
+    else if (StrEqual(cmd,"sm_bprefresh",false)) kind=RefreshRequest;
+    else if (StrEqual(cmd,"sm_bpstatus",false)) kind=StatusRequest;
     else return Plugin_Continue;
     if (!client || !IsClientInGame(client) || IsFakeClient(client)) return Plugin_Continue;
     char arg[128];
@@ -881,7 +956,60 @@ public void CheckChat(any serial) {
     fallbackCalls++;
     if (kind == SyncRequest) ShowSync(client, pendingArg[client]);
     else if (kind == HandsRequest) ShowHands(client, pendingArg[client]);
+    else if (kind==VoiceRequest) SetVoice(client,pendingArg[client]);
+    else if (kind==RefreshRequest) RefreshSettings(client,0);
+    else if (kind==StatusRequest) DisplayStatus(client,0);
     else HandleRole(client, pendingArg[client]);
+}
+
+public Action DisplayStatus(int client, int args) {
+    if (!client || !IsClientInGame(client)) return Plugin_Handled;
+    pending[client]=NoRequest;
+    PrintToChat(client,"[BP] 1.0.1 | 显示 %s | 编号 %d | 语音 %s | 换图记忆 %s",
+        opted[client] ? "开" : "关",chosen[client],
+        opted[client] && !muteVoice[client] ? "BP" : "原版",preferenceReady[client] ? "就绪" : "等待验证");
+    return Plugin_Handled;
+}
+
+void SetVoice(int client,const char[] arg) {
+    bool off=StrEqual(arg,"off",false);
+    if (off || StrEqual(arg,"on",false)) {
+        muteVoice[client]=off;
+        SavePreference(client);
+    }
+    DisplayStatus(client,0);
+    PrintToChat(client,"[BP] !bpvoice off 听原声，!bpvoice on 听 BP。只影响自己，保留选角。");
+}
+
+public Action VoiceSettings(int client,int args) {
+    if (!client || !IsClientInGame(client)) return Plugin_Handled;
+    char arg[16];
+    ReadArgument(args,arg,sizeof(arg));
+    SetVoice(client,arg);
+    return Plugin_Handled;
+}
+
+public Action RefreshSettings(int client,int args) {
+    if (!client || !IsClientInGame(client)) return Plugin_Handled;
+    pending[client]=NoRequest;
+    if (!opted[client]) return DisplayStatus(client,0);
+    float now=GetGameTime();
+    if (now<refreshAgain[client]) return Plugin_Handled;
+    refreshUntil[client]=now+0.25;
+    refreshAgain[client]=now+3.0;
+    for (int actor=1;actor<=MaxClients;actor++) UpdatePair(actor,client);
+    CreateTimer(0.30,EndRefresh,GetClientSerial(client),TIMER_FLAG_NO_MAPCHANGE);
+    PrintToChat(client,"[BP] 正在刷新你看到的模型，选角和语音保持不变。");
+    return Plugin_Handled;
+}
+
+public Action EndRefresh(Handle timer,int serial) {
+    int client=GetClientFromSerial(serial);
+    if (client && IsClientInGame(client)) {
+        refreshUntil[client]=0.0;
+        for (int actor=1;actor<=MaxClients;actor++) UpdatePair(actor,client);
+    }
+    return Plugin_Stop;
 }
 
 public Action Sync(int client, int args) {
@@ -948,6 +1076,7 @@ void HandleRole(int client, const char[] arg) {
     }
     if (!n) ReleaseIdle(client);
     chosen[client] = n;
+    SavePreference(client);
     UpdateActor(client);
     if (n) SyncBodies(true);
     if (n) PrintToChat(client, "[BP] 已选择 %s", names[n]);

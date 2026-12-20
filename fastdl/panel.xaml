@@ -27,7 +27,9 @@
     </DockPanel>
     <TextBlock DockPanel.Dock="Top" Name="PackHint" Text="支持多选，每个编号只留一份。BP Sync 后续更新只需改云服上的 models 文件夹。" Margin="0,6,0,8" Foreground="#526786"/>
     <StackPanel DockPanel.Dock="Bottom">
-     <CheckBox Name="SendSounds" Content="包含动作语音（取消勾选可缩短首次进服时间）" IsChecked="True" Margin="0,12,0,16"/>
+     <CheckBox Name="SendSounds" Content="包含动作语音（取消勾选可缩短首次进服时间）" IsChecked="True" Margin="0,10,0,5"/>
+     <CheckBox Name="CompactFire" Content="精简火瓶语音（每组留 1 条，最多 6 条）" IsChecked="False" Margin="18,0,0,12"
+               IsEnabled="{Binding IsChecked, ElementName=SendSounds}" ToolTip="仅影响专服分发包，独立角色原包保持完整。"/>
      <DockPanel>
       <TextBlock Text="2   玩家怎么同步" FontSize="16" FontWeight="SemiBold" Margin="0,0,16,0" VerticalAlignment="Center"/>
       <ComboBox Name="DeliveryMode" SelectedIndex="0" Height="33" VerticalContentAlignment="Center">

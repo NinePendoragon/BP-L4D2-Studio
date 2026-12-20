@@ -13,7 +13,7 @@ import fastdl
 import delivery
 
 
-def sample(path,number=9,title='晴岚',color=1,voice=1,extra=None):
+def sample(path,number=9,title='晴岚',color=1,voice=1,extra=None,fire=False):
     slot=f'bpstudio_{number:02}'
     sound=f'bpstudio/{slot}/pills_all_00.wav'
     manifest=fastdl.MANIFEST+slot+'.nut'
@@ -26,6 +26,14 @@ def sample(path,number=9,title='晴岚',color=1,voice=1,extra=None):
     for ext in fastdl.EXTS:
         files[fastdl.MODEL+slot+ext]=b'test'
     files[fastdl.MODEL+slot+'.mdl']=f'IDSTsurvivors/{slot}.mdl\0models\\bpl4d2\\{slot}\\\0'.encode()
+    if fire:
+        groups['fire']=[]
+        for label in actions.FIRE_SKILLS:
+            row=[f'bpstudio/{slot}/fire_{label}_{i:02d}.wav' for i in range(2)]
+            for item in row:
+                files['sound/'+item]=wave[:-2]+struct.pack('<h',len(files))
+            groups['fire'].append(row)
+        files[manifest]=actions.scripts(slot,groups,title)[Path(manifest)]
     files.update(extra or {})
     tree=bytearray()
     payload=bytearray()
@@ -151,6 +159,27 @@ class FastDLTests(unittest.TestCase):
                 self.assertNotIn('34567',guide)
                 self.assertEqual(json.loads((dest/'manifest.json').read_text(encoding='utf8'))['url'],
                                  'http://203.0.113.10:34567/')
+
+    def test_compact_fire_keeps_groups_and_non_fire_audio(self):
+        import json, re
+        sample(self.a,fire=True)
+        original=self.a.read_bytes()
+        for name,voice,compact,count in [('full',True,False,13),('small',True,True,7),('silent',False,True,0)]:
+            dst=self.root/name
+            fastdl.stage([self.a],dst,voice,lambda _:None,compact_fire=compact)
+            self.assertEqual(len(list(dst.rglob('*.wav'))),count)
+            path=dst/actions.CACHE
+            if not voice:
+                self.assertFalse(path.exists())
+                continue
+            self.assertEqual(struct.unpack_from('<I',path.read_bytes(),12)[0],count)
+        def refs(name):
+            text=(self.root/name/fastdl.MANIFEST/'bpstudio_09.nut').read_text(encoding='utf8')
+            return {k:json.loads(v) for k,v in re.findall(r'^    ([a-z_]+) = (.*),$',text,re.M)}
+        full,small=refs('full'),refs('small')
+        self.assertEqual(small['fire'],[row[:1] for row in full['fire']])
+        self.assertEqual(small['pills'],full['pills'])
+        self.assertEqual(original,self.a.read_bytes())
 
     def test_url(self):
         self.assertEqual(fastdl.base_url('https://example.org:8443/assets'),'https://example.org:8443/assets/')

@@ -27,7 +27,8 @@ def address(value):
     return ip,game,sync
 
 
-def create(packs,value,voice,notify,out):
+def create(packs,value,voice,notify,out,*,compact_fire=False):
+    compact_fire=bool(voice and compact_fire)
     import fastdl
     ip,game,sync=address(value)
     if not 1<=len(packs)<=32:
@@ -49,7 +50,7 @@ def create(packs,value,voice,notify,out):
             key=fastdl.read_pack(item)[0][-2:]
             rigs=original.with_name('BP-Rigs-'+key+'.zip')
             if rigs.exists():shutil.copyfile(rigs,models/rigs.name)
-        roles=fastdl.stage(inputs,tmp/'check',voice,notify)
+        roles=fastdl.stage(inputs,tmp/'check',voice,notify,compact_fire=compact_fire)
         parts=[]
         for p,original in zip(inputs,packs):
             slot,title,*_=fastdl.read_pack(p)
@@ -72,7 +73,7 @@ def create(packs,value,voice,notify,out):
                 shutil.copyfile(ROOT/folder/name,base/folder/name)
         for name in ['bp_reload','serve.sh','rollback.sh','bp-sync.service']:
             (base/name).write_bytes((ROOT/'sync'/name).read_bytes().replace(b'\r\n',b'\n'))
-        (base/'config.json').write_text(json.dumps(dict(port=sync,voice=voice)),encoding='ascii')
+        (base/'config.json').write_text(json.dumps(dict(port=sync,voice=voice,compact_fire=compact_fire)),encoding='ascii')
         notify('正在创建本服的签名密钥和玩家助手')
         exe=ROOT/'sync/BP-Sync.exe'
         run_tool([str(exe),'--setup'],cwd=base,check=True,timeout=40)
@@ -84,7 +85,7 @@ def create(packs,value,voice,notify,out):
         size=sum(p.stat().st_size for p in (tmp/'check').rglob('*') if p.is_file())
         if size>1900*1024**2:
             raise ValueError('总大小超过 1900 MiB，请减少资源')
-        summary=dict(mode='sync',roles=roles,bytes=size)
+        summary=dict(mode='sync',roles=roles,bytes=size,compact_fire=compact_fire)
         (result/'manifest.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf8')
         guide=(ROOT/'sync/host.txt').read_text(encoding='utf8')
         if parts:
